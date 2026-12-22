@@ -627,29 +627,43 @@ def install(package: Optional[str] = typer.Argument(None), all_: bool = typer.Op
             force: bool = typer.Option(False, help="rebuild and reinstall even if the Frame is already current"),
             no_library: bool = typer.Option(False, help="don't add to the Steam library now"),
             to: str = typer.Option("frame", help="frame, or pc (PC VR games only: install on this PC)"),
-            runtime: str = typer.Option("lepton", help="runtime backend on the Frame: lepton (default) or venture"),
+            runtime: str = typer.Option("auto", help="runtime backend on the Frame: auto (default), lepton, "
+                                                      "or venture"),
             apk: Optional[Path] = typer.Option(None, help="install this APK instead of the last build (one game; "
                                                           "for example a test build signed with the game's key)"),
             dest: Optional[str] = typer.Option(None, help="drive for new installs: 'internal' or a drive's path from "
                                                           "'frameport frame drives' (default: the app's setting); "
                                                           "installed games stay where they are")):
     """Install games on the Frame (or PC VR games on this PC) and add them to the Steam library."""
-    target = _target(frame, password, to, runtime)
-    if dest is not None and hasattr(target, "dest"):
-        target.dest = "" if dest == "internal" else dest
+    from . import runtimes
+
+    try:
+        runtime_choice = runtimes.normalize_choice(runtime)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from None
     pkgs = _pkgs(package, all_)
     if apk and len(pkgs) != 1:
         raise typer.BadParameter("--apk needs exactly one game")
+    targets: dict[str, object] = {}
     shortcuts = []
     for pkg in pkgs:
-        if not apk_only and pipeline.missing_obb(library.game(pkg) or {}):
+        entry = library.game(pkg) or {}
+        resolved = runtimes.resolve_runtime(entry, runtime_choice) if to == "frame" else "lepton"
+        if resolved not in targets:
+            targets[resolved] = _target(frame, password, to, resolved)
+            if dest is not None and hasattr(targets[resolved], "dest"):
+                targets[resolved].dest = "" if dest == "internal" else dest
+        target = targets[resolved]
+        if to == "frame" and runtime_choice in ("lepton", "venture"):
+            library.update_game(pkg, lambda game: game.update(runtime=runtime_choice))
+        if not apk_only and pipeline.missing_obb(entry):
             typer.echo(f"{pkg}: warning: " + pipeline.MISSING_OBB_NOTE.format(package=pkg), err=True)
         result = pipeline.install_game(pkg, target, printing_reporter(False), apk_only,
                                        add_to_library=False, apk=apk, force=force)
         if result.get("shortcut_required", True):
             shortcuts.append(pkg)
     if not no_library and shortcuts:
-        target.add_to_library(shortcuts, printing_reporter(False))
+        next(iter(targets.values())).add_to_library(shortcuts, printing_reporter(False))
 
 
 @app.command()
@@ -722,6 +736,59 @@ def settings(package: str, values: list[str] = typer.Argument(..., help="key=val
     target = _target(frame)
     kv = dict(v.split("=", 1) for v in values)
     typer.echo(json.dumps(target.set_settings(package, kv), indent=1))
+
+
+@app.command()
+def runtime(package: str = typer.Argument(..., help="the game (package or part of its title)"),
+            choice: str = typer.Argument(..., help="auto, lepton, or venture"),
+            frame: Optional[str] = typer.Option(None, help=FRAME_HELP),
+            switch: bool = typer.Option(False, "--switch", help="reinstall an installed game under the new runtime "
+                                                               "(old data is kept, saves are not migrated)")):
+    """Choose the runtime backend for a game: Automatic, Lepton (default), or Venture."""
+    from . import runtimes
+
+    try:
+        choice_norm = runtimes.normalize_choice(choice)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from None
+    for pkg in _pkgs(package, False):
+        entry = library.game(pkg) or {}
+        resolved = runtimes.resolve_runtime(entry, choice_norm)
+        target = _target(frame, runtime=resolved)
+        out = pipeline.switch_runtime(pkg, choice_norm, target, printing_reporter(False), switch=switch)
+        typer.echo(json.dumps(out, indent=1, default=str))
+
+
+@app.command()
+def foveation(package: str = typer.Argument(..., help="the game (package or part of its title)"),
+              mode: str = typer.Argument(..., help="tracked (Venture: dynamic), fixed, or off"),
+              level: Optional[str] = typer.Option(None, "--level", help="lo, med, or hi"),
+              frame: Optional[str] = typer.Option(None, help=FRAME_HELP)):
+    """Set a game's foveated rendering preference; applies at the next launch (no rebuild)."""
+    from . import runtimes
+    from .patches.settings import foveation_options, foveation_preference
+
+    mode = "tracked" if mode == "dynamic" else mode
+    pkg = _pkgs(package, False)[0]
+    entry = library.game(pkg) or {}
+    pref = dict(foveation_preference(entry))
+    pref["mode"] = mode
+    if level is not None:
+        pref["level"] = level
+    try:
+        foveation_options(pref)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from None
+    library.set_fields(pkg, foveation=pref)
+    resolved = runtimes.resolve_runtime(library.game(pkg), "auto")
+    target = _target(frame, runtime=resolved)
+    dep = target.deployment(pkg)
+    if dep:
+        out = target.set_settings(pkg, {}, foveation=pref)
+        out["applied"] = True
+    else:
+        out = {"saved": True, "applied": False}
+    typer.echo(json.dumps(out, indent=1, default=str))
 
 
 # ------------------------------------------------------------------------------------------ frame

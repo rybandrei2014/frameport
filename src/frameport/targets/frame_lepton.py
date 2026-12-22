@@ -14,6 +14,15 @@ from .base import Target
 
 class FrameLeptonTarget(Target):
     kind = "frame"
+    runtime = "lepton"
+
+    @classmethod
+    def from_target(cls, other: FrameLeptonTarget) -> FrameLeptonTarget:
+        obj = cls(other.target)
+        obj.frame = other.frame
+        obj.label = other.label
+        obj.dest = getattr(other, "dest", None)
+        return obj
 
     def __init__(self, target: FrameTarget, password: str | None = None):
         self.target = target

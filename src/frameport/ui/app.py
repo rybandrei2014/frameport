@@ -3115,6 +3115,18 @@ class FramePortApp:
                   "Games and saves stay."), tr("Free up space"), go)
 
     # ================================================================== tools / welcome
+    def install_venture_runtime(self) -> Job:
+        from ..install import installer
+
+        def run(job: Job):
+            target = self.target
+            if target is None:
+                raise RuntimeError(tr("Connect to the Frame first."))
+            res = installer.ensure_venture_runtime(target.frame, job.reporter)
+            return tr("Venture runtime {version} is ready").format(version=res.get("version") or "?")
+
+        return self.submit(tr("Install Venture runtime"), run, kind="tool-frame")
+
     def update_tools(self, update: bool = False, quiet: bool = False) -> Job:
         from ..tools import toolchain
 

@@ -106,10 +106,11 @@ def focus_finding(dips: list[int], entry: dict) -> Finding | None:
         suggest, f"{len(dips)} focus dips, {len(reached)} reached the game")
 
 
-def analyze(log: str, package: str, entry: dict, crash: str = "", kernel: str = "") -> dict:
+def analyze(log: str, package: str, entry: dict, crash: str = "", kernel: str = "",
+            runtime: str | None = None) -> dict:
     """{fps, focus_dips, findings: [finding dicts]} for one play session. The findings' suggestions aren't filtered
     against the recipe yet (pipeline.useful_suggestions)."""
-    res = triage(log, "UNKNOWN", package, crash=crash, kernel=kernel)
+    res = triage(log, "UNKNOWN", package, crash=crash, kernel=kernel, runtime=runtime)
     lines = game_lines(log, package)
     stats = pacing_stats(lines)
     dips = focus_dips(lines)

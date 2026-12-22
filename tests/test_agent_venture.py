@@ -151,6 +151,7 @@ def test_venture_prepare_finalize_configure_list_uninstall(monkeypatch, tmp_path
     launch = Path(prep["launch_sh"]).read_text()
     assert "VENTURE_FOVEATION=dynamic" in launch and "--account local" in launch
     assert "--no-leaderboard-writes" in launch
+    assert "PLAYS_LOG=" in launch and 'echo "start $(date +%s)"' in launch
     assert not incoming.exists()
 
     listed = a.cmd_list_installed({})["games"]

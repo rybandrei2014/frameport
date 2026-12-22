@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import flet as ft
 
-from ... import pipeline
+from ... import pipeline, runtimes
 from ...core import library
 from ...core.controllers import QUEST_BUTTONS, effective_adapter_settings, quest_buttons_default, scale_default
 from ...i18n import tr
@@ -132,6 +132,22 @@ def _open(app: FramePortApp, package: str, g: dict | None, values: dict, foveati
     if inherited["on"]:
         values["quest_buttons"] = global_mode
     controller_preview = diagram(values["quest_buttons"])
+    runtime_choice = {"value": runtimes.entry_choice(g) if g is not None else "auto"}
+    runtime_row = None
+    if g is not None and g.get("kind", "quest") == "quest":
+        runtime_row = ft.Container(ft.Column([
+            ft.Row([
+                ft.Column([
+                    C.body(tr("Runtime"), T.TEXT, weight=ft.FontWeight.W_500),
+                    C.meta(tr("Lepton is the default. Venture is an opt-in backend for compatible games; "
+                              "each keeps its own game data and saves."), T.TEXT_2),
+                ], spacing=T.px(2), expand=True),
+                C.dropdown(value=runtime_choice["value"], width=T.px(220),
+                           options=[ft.DropdownOption(key=key, text=tr(label)) for key, label in
+                                    (("auto", "Automatic"), ("lepton", "Lepton"), ("venture", "Venture"))],
+                           on_select=lambda e: runtime_choice.update(value=e.control.value)),
+            ], spacing=T.S4, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+        ], spacing=T.S2), padding=ft.Padding(0, T.px(8), 0, T.px(8)))
     foveation = dict(foveation_values) if foveation_values is not None else foveation_preference(g or {})
     foveation_controls = []
     foveation_rows = {}
@@ -153,7 +169,9 @@ def _open(app: FramePortApp, package: str, g: dict | None, values: dict, foveati
             if value not in [str(v) for v, _ in choices]:
                 choices.append((value, value))
             control = C.dropdown(value=value, width=T.px(220),
-                options=[ft.DropdownOption(key=str(v), text=tr(label)) for v, label in choices],
+                options=[ft.DropdownOption(key=str(v), text=tr(
+                    "Dynamic (eye-tracked)" if key == "mode" and runtime_choice["value"] == "venture" and v == "tracked"
+                    else label)) for v, label in choices],
                 on_select=lambda e, k=key: foveation_change(k, e.control.value))
         else:
             control = C.switch(value=bool(foveation.get(key)),
@@ -270,10 +288,14 @@ def _open(app: FramePortApp, package: str, g: dict | None, values: dict, foveati
             foveation.pop("level", None)
             foveation.pop("test", None)
         foveation_options(foveation)
+        old_runtime = runtimes.entry_choice(g) if g is not None else "auto"
+        new_runtime = runtimes.normalize_choice(runtime_choice["value"])
         app.page.pop_dialog()
         if g is not None:
             library.set_fields(package, foveation=dict(foveation))
             save_to_recipe(package, values, inherit_quest_buttons=inherited["on"])
+            if new_runtime != old_runtime:
+                library.update_game(package, lambda game: game.update(runtime=new_runtime))
         reinstall = any(UI[k].get("reinstall") and values[k] != before[k] for k in SPECS)
         installed = app.target is not None and (g is None or C.install_state(g, app.frame_info) in
                                                 ("installed", "outdated"))
@@ -281,7 +303,16 @@ def _open(app: FramePortApp, package: str, g: dict | None, values: dict, foveati
             app.toast(tr("Saved. They apply when the game is installed."))
             app.refresh_view()
             return
-        target = app.target
+        deployment = getattr(app.target, "deployment", lambda _p: None)(package)
+        resolved = runtimes.resolve_runtime(library.game(package) or g or {}, new_runtime, deployment)
+        if new_runtime != old_runtime and resolved != runtimes.deployment_runtime(deployment):
+            def run(job):
+                pipeline.switch_runtime(package, new_runtime, app.target, job.reporter, switch=True)
+                return tr("{title} now uses {runtime}").format(
+                    title=app._title(package), runtime=tr(new_runtime.capitalize()))
+            app.submit(tr("Switch runtime: {title}").format(title=app._title(package)), run, package, "install")
+            return
+        target = pipeline.target_for_runtime(app.target, resolved)
 
         def push():
             target.set_settings(package, {k: values[k] for k in SPECS}, foveation=foveation)
@@ -292,6 +323,7 @@ def _open(app: FramePortApp, package: str, g: dict | None, values: dict, foveati
 
     show_adv = bool(foveation_controls) or any(UI[k]["level"] == "advanced" for _, _, keys in sections for k in keys)
     content = ft.Column([
+        *([runtime_row] if runtime_row is not None else []),
         C.body(tr("Changes take effect the next time the game starts. Not sure? Leave a setting as it is."), T.TEXT_2),
         *body,
         *([C.switch(tr("Show advanced settings"), value=advanced["on"], on_change=toggle_advanced)]

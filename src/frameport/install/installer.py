@@ -273,11 +273,9 @@ def install(frame: Frame, plan: InstallPlan, reporter: Reporter) -> dict:
 
 def _venture_foveation_args(entry: dict | None) -> dict:
     from ..patches.settings import foveation_preference
+    from ..runtimes import foveation_args
 
-    pref = foveation_preference(entry or {})
-    mode = {"tracked": "dynamic", "fixed": "fixed", "off": "off"}.get(pref.get("mode"), "dynamic")
-    level = {"lo": "low", "med": "medium", "hi": "high"}.get(pref.get("level"), "high")
-    return {"foveation": mode, "dynamic_level": level, "fixed_level": level}
+    return foveation_args(foveation_preference(entry or {}))
 
 
 def ensure_venture_runtime(frame: Frame, reporter: Reporter) -> dict:

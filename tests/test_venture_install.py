@@ -89,9 +89,12 @@ def test_frame_venture_target_uses_venture_runtime():
     from frameport.targets.frame_venture import FrameVentureTarget, _foveation_args
 
     assert FrameVentureTarget.runtime == "venture"
-    assert _foveation_args({}) == {"foveation": "dynamic", "dynamic_level": "high", "fixed_level": "high"}
+    assert _foveation_args({}) == {"foveation": "dynamic", "dynamic_level": "high", "fixed_level": "medium"}
     assert _foveation_args({"mode": "off", "level": "lo"}) == {
-        "foveation": "off", "dynamic_level": "low", "fixed_level": "low",
+        "foveation": "off", "dynamic_level": "low", "fixed_level": "medium",
+    }
+    assert _foveation_args({"mode": "fixed"}) == {
+        "foveation": "fixed", "dynamic_level": "medium", "fixed_level": "medium",
     }
     assert _foveation_args({"mode": "fixed", "level": "hi"}) == {
         "foveation": "fixed", "dynamic_level": "high", "fixed_level": "high",

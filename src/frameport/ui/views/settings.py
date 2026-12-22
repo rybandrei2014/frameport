@@ -164,6 +164,19 @@ class SettingsView:
         parallel = C.dropdown(label=tr("Parallel uploads"), value=str(upload_threads()), width=T.px(240),
                               options=[ft.DropdownOption(str(n), str(n)) for n in range(1, 9)],
                               on_select=threads_changed)
+        runtime_info = ((self.app.frame_info or {}).get("venture_runtime") or {})
+        runtime_ready = bool(runtime_info.get("installed"))
+        runtime_text = (tr("Venture runtime {version} is ready").format(version=runtime_info.get("version") or "?")
+                        if runtime_ready else
+                        tr("Venture runtime is not installed on the Frame") if self.app.frame_state == "connected"
+                        else tr("Connect to the Frame to check the Venture runtime"))
+        runtime_row = ft.Row([
+            ft.Column([C.body(tr("Venture runtime (experimental)"), T.TEXT, weight=ft.FontWeight.W_500),
+                       C.meta(runtime_text, T.TEXT_2)], spacing=T.px(2), expand=True),
+            *([C.secondary(tr("Install Venture runtime"), ft.Icons.DOWNLOAD_ROUNDED,
+                           lambda e: self.app.install_venture_runtime())]
+              if self.app.frame_state == "connected" and not runtime_ready else []),
+        ], spacing=T.S4, vertical_alignment=ft.CrossAxisAlignment.CENTER)
         return ft.Column([steam, C.meta(tr("Now waits while a game, Desktop Mode, or local FramePort is open. "
                                           "Later lets you keep installing without restarting Steam. "
                                           "Off uses FramePort Play without Steam per-game integration.")),
@@ -174,6 +187,7 @@ class SettingsView:
                           video, keep,
                           C.ghost(tr("Remove converted copies now"), ft.Icons.CLEANING_SERVICES_OUTLINED, clean,
                                   tooltip=tr("Your own game files aren't touched.")),
+                          runtime_row,
                           ft.Container(height=T.S2), self.ssh_keys()],
                          spacing=T.S2, horizontal_alignment=ft.CrossAxisAlignment.START)
 

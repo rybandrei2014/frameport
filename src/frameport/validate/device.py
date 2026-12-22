@@ -6,7 +6,8 @@ from ..frame.connection import Frame
 from .triage import TriageResult, triage
 
 
-def launch_test(frame: Frame, package: str, reporter: Reporter, seconds: int = 45) -> tuple[TriageResult, str]:
+def launch_test(frame: Frame, package: str, reporter: Reporter, seconds: int = 45,
+                runtime: str | None = None) -> tuple[TriageResult, str]:
     reporter.stage("Launch test (headless)")
     reporter.log(f"starting {package} for {seconds}s; without the headset worn the game can't reach FOCUSED, "
                  "so this checks startup, not the picture")
@@ -16,7 +17,7 @@ def launch_test(frame: Frame, package: str, reporter: Reporter, seconds: int = 4
         return TriageResult("UNKNOWN", None), ""
     log = frame.get_text(res["log"]) if res.get("log_size") else ""
     crash = frame.get_text(res["crash_log"]) if res.get("crash_log") else ""  # tombstones (backtraces), agent >= 23
-    result = triage(log, res["state"], package, crash=crash[-256 * 1024:], headless=True)
+    result = triage(log, res["state"], package, crash=crash[-256 * 1024:], headless=True, runtime=runtime)
     reporter.check("Process", res["state"] == "RUNNING" or (None if result.headless_end else False),
                    f"{res['state']} after {res['elapsed']}s"
                    # newer agents: the game's own process ended while its launcher (Proton) stayed up (#697)

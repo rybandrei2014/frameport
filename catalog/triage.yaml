@@ -1146,6 +1146,47 @@ signatures:
       games (VR Kanojo 2017), whose Mono runtime breaks under FEX's reduced-precision x87 mode; Mono games with
       runtime-patching mods (IPA, Harmony, MonoMod) also need FEX's MonoHacks off.
     suggest: [pcvr.x87_precision, pcvr.mono_modded]
+  - id: venture-runtime-missing
+    runtime: venture
+    pattern: 'venture-runtime is missing or not executable'
+    severity: fatal
+    diagnosis: The Venture runtime is not installed or its binary is missing. Reinstall the managed runtime from FramePort (Frame > Venture runtime > Install), then launch the game again.
+    report: true
+    suggest: []
+  - id: venture-plan-invalid
+    runtime: venture
+    pattern: '(?:Invalid installation plan|parse_plan|plan\.json[^\r\n]*(?:invalid|missing|error|failed))'
+    severity: fatal
+    diagnosis: Venture rejected the game's plan.json or a staged game file. Reinstall the game on the Frame with FramePort so the plan, APK and content hashes are written again.
+    report: true
+    suggest: []
+  - id: venture-openxr-missing
+    runtime: venture
+    pattern: '(?:OpenXR runtime[^\r\n]*(?:missing|not found|unavailable|failed)|XR_KHR_vulkan_enable2[^\r\n]*(?:missing|absent|unavailable|not found))'
+    severity: fatal
+    diagnosis: Venture could not use the Frame's OpenXR runtime or its Vulkan extension. Check that SteamVR is running, update SteamOS/SteamVR, and attach diagnostics to a report.
+    report: true
+    suggest: []
+  - id: venture-eye-gaze-unavailable
+    runtime: venture
+    pattern: '(?:eye[- ]gaze[^\r\n]*(?:unavailable|not supported|missing)|XR_EXT_eye_gaze_interaction[^\r\n]*(?:unavailable|missing))'
+    severity: warning
+    diagnosis: Venture could not use eye tracking, so dynamic foveation falls back or stays off. Fixed foveation still works; check the headset fit and eye-tracking calibration.
+    suggest: []
+  - id: venture-hle-unimplemented
+    runtime: venture
+    pattern: '(?:libc\.so!|HLE[^\r\n]*(?:unimplemented|unsupported)|unimplemented (?:syscall|function))'
+    severity: error
+    diagnosis: The game used an Android/Java/native path Venture does not implement yet. This is a Venture compatibility limit; keep the game on Lepton or attach diagnostics to a Venture report.
+    report: true
+    suggest: []
+  - id: venture-account-local-failed
+    runtime: venture
+    pattern: '(?:account[^\r\n]*(?:not local|local account[^\r\n]*(?:failed|unsupported))|OvrPlatform[^\r\n]*(?:failed|error)[^\r\n]*local)'
+    severity: error
+    diagnosis: Venture's local account mode failed for this game. Platform/account-dependent games need a managed account broker; use Lepton for this game or attach diagnostics to a report.
+    report: true
+    suggest: []
 # Launch tests run without a worn headset. Some parts give up on tracking after a while and end the VR session; what
 # the game does after that (often a crash in the GPU driver while its renderer tears down) never happens in the
 # headset. In a launch test that already had paced frames before such a line, a later exit or crash still passes,

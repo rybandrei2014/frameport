@@ -6,14 +6,12 @@ from pathlib import Path
 from ..core.events import Reporter
 from ..core.models import Recipe
 from ..install import installer
+from ..runtimes import foveation_args
 from .frame_lepton import FrameLeptonTarget
 
 
 def _foveation_args(preference: dict | None) -> dict:
-    pref = preference or {}
-    mode = {"tracked": "dynamic", "fixed": "fixed", "off": "off"}.get(pref.get("mode"), "dynamic")
-    level = {"lo": "low", "med": "medium", "hi": "high"}.get(pref.get("level"), "high")
-    return {"foveation": mode, "dynamic_level": level, "fixed_level": level}
+    return foveation_args(preference)
 
 
 class FrameVentureTarget(FrameLeptonTarget):
@@ -31,11 +29,13 @@ class FrameVentureTarget(FrameLeptonTarget):
         return self.install(entry["package"], entry.get("title") or entry["package"], apk, data_dir, recipe,
                             reporter, False, data_files=entry.get("data_files"))
 
+    def launch_test(self, package, reporter, seconds=45):
+        from ..validate import device
+
+        return device.launch_test(self.connect().frame, package, reporter, seconds, runtime="venture")
+
     def session_log(self, package):
-        frame = self.connect().frame
-        res = frame.agent("venture_session_log", package=package, timeout=180)
-        res["text"] = frame.get_text(res["log"]) if res.get("log") and res.get("log_size") else ""
-        return res
+        return super().session_log(package)
 
     def set_settings(self, package, settings, *, foveation=None):
         if foveation is None:

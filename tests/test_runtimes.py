@@ -1,0 +1,97 @@
+"""Runtime choice, foveation mapping, switching, and Venture triage filters."""
+from frameport import pipeline, runtimes
+from frameport.core import library
+from frameport.core.events import Reporter
+from frameport.validate.triage import triage
+
+
+def test_runtime_choice_resolution_and_defaults():
+    assert runtimes.normalize_choice(None) == "auto"
+    assert runtimes.normalize_choice("Venture") == "venture"
+    assert runtimes.resolve_runtime({}) == "lepton"
+    assert runtimes.resolve_runtime({"runtime": "auto"}) == "lepton"
+    assert runtimes.resolve_runtime({"runtime": "venture"}) == "venture"
+    assert runtimes.resolve_runtime({"runtime": "venture"}, "lepton") == "lepton"
+    assert runtimes.resolve_runtime({}, "auto", {"runtime": {"backend": "venture"}}) == "venture"
+    assert runtimes.resolve_runtime({"runtime": "auto"}, "auto", {"runtime": {"backend": "venture"}}) == "venture"
+    assert runtimes.deployment_runtime({"runtime": {"backend": "venture"}}) == "venture"
+    assert runtimes.deployment_runtime({}) == "lepton"
+    assert "separate game data" in runtimes.SAVE_ISOLATION_WARNING
+
+
+def test_venture_foveation_mapping():
+    assert runtimes.foveation_args({"mode": "tracked", "level": "hi"}) == {
+        "foveation": "dynamic", "dynamic_level": "high", "fixed_level": "medium",
+    }
+    assert runtimes.foveation_args({"mode": "fixed", "level": "lo"}) == {
+        "foveation": "fixed", "dynamic_level": "low", "fixed_level": "low",
+    }
+    assert runtimes.foveation_args({"mode": "fixed"}) == {
+        "foveation": "fixed", "dynamic_level": "medium", "fixed_level": "medium",
+    }
+    assert runtimes.foveation_args({"mode": "off"}) == {
+        "foveation": "off", "dynamic_level": "high", "fixed_level": "medium",
+    }
+    env = runtimes.foveation_env({"mode": "tracked", "level": "med"})
+    assert env["VENTURE_FOVEATION"] == "dynamic"
+    assert env["VENTURE_FOVEATION_DYNAMIC_LEVEL"] == "medium"
+    assert env["DISABLE_VULKAN_FDM_INJECTION_LAYER"] == "1"
+
+
+def test_venture_triage_signatures_only_for_venture_runtime():
+    log = "FramePort: venture-runtime is missing or not executable: /x\n"
+    venture = triage(log, "EXITED", "com.x.game", runtime="venture")
+    assert any(f.id == "venture-runtime-missing" and f.severity == "fatal" for f in venture.findings)
+    lepton = triage(log, "EXITED", "com.x.game", runtime="lepton")
+    assert not any(f.id == "venture-runtime-missing" for f in lepton.findings)
+    plan = triage("Venture: Invalid installation plan: files must be an array\n", "EXITED", "com.x.game",
+                  runtime="venture")
+    assert any(f.id == "venture-plan-invalid" for f in plan.findings)
+
+
+def test_switch_runtime_preference_and_warning(monkeypatch):
+    entry = {"package": "com.x.game", "runtime": "auto"}
+    monkeypatch.setattr(library, "game", lambda pkg: entry)
+    monkeypatch.setattr(library, "update_game", lambda pkg, fn: fn(entry) or entry)
+
+    class Target:
+        kind = "frame"
+        runtime = "lepton"
+
+        def deployment(self, pkg):
+            return {"runtime": {"backend": "venture"}}
+
+        def uninstall(self, pkg, keep_data=True):
+            raise AssertionError("must not uninstall without --switch")
+
+    out = pipeline.switch_runtime("com.x.game", "auto", Target(), Reporter(), switch=False)
+    assert entry["runtime"] == "auto"
+    assert out["runtime"] == "venture" and out["switched"] is False and "needs_switch" not in out
+    assert out["from"] == "venture"
+    out = pipeline.switch_runtime("com.x.game", "lepton", Target(), Reporter(), switch=False)
+    assert out["runtime"] == "lepton" and out["needs_switch"] is True
+    assert out["warning"] == runtimes.SAVE_ISOLATION_WARNING
+    assert entry["runtime"] == "lepton"
+
+
+def test_switch_runtime_reinstalls_with_kept_data(monkeypatch):
+    entry = {"package": "com.x.game", "runtime": "auto"}
+    monkeypatch.setattr(library, "game", lambda pkg: entry)
+    monkeypatch.setattr(library, "update_game", lambda pkg, fn: fn(entry) or entry)
+    calls = []
+
+    class Target:
+        kind = "frame"
+        runtime = "lepton"
+
+        def deployment(self, pkg):
+            return {"runtime": {"backend": "venture"}}
+
+        def uninstall(self, pkg, keep_data=True):
+            calls.append(("uninstall", pkg, keep_data))
+
+    monkeypatch.setattr(pipeline, "install_game", lambda pkg, target, reporter: calls.append(
+        ("install", pkg, target.runtime)) or {"ok": True})
+    out = pipeline.switch_runtime("com.x.game", "lepton", Target(), Reporter(), switch=True)
+    assert out["switched"] and out["install"] == {"ok": True}
+    assert calls == [("uninstall", "com.x.game", True), ("install", "com.x.game", "lepton")]

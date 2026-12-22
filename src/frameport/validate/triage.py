@@ -95,9 +95,9 @@ def _remote_text() -> str | None:
 
 SEVERITIES = ("fatal", "error", "warning", "info")
 SIG_FIELDS = {"id": str, "pattern": str, "severity": str, "diagnosis": str, "suggest": list, "supersedes": list,
-              "kind": str, "unless": str, "report": bool, "question": str, "use_alt": bool, "min_app": str,
-              "updated": str, "unless_patch": str}
-MARKER_FIELDS = {"id", "label", "pattern", "kind"}
+              "kind": str, "runtime": str, "unless": str, "report": bool, "question": str, "use_alt": bool,
+              "min_app": str, "updated": str, "unless_patch": str}
+MARKER_FIELDS = {"id", "label", "pattern", "kind", "runtime"}
 
 
 def _too_new(min_app) -> str | None:
@@ -137,6 +137,8 @@ def signature_problem(sig, known: set[str]) -> str | None:
         return f"unknown severity {sig['severity']}"
     if sig.get("kind", "quest") not in ("quest", "pcvr"):
         return f"unknown kind {sig['kind']}"
+    if sig.get("runtime") not in (None, "lepton", "venture"):
+        return f"unknown runtime {sig['runtime']}"
     if not _regex_ok(sig["pattern"]) or (sig.get("unless") and not _regex_ok(sig["unless"])):
         return "invalid pattern"
     if not all(isinstance(x, str) for x in (sig.get("suggest") or []) + (sig.get("supersedes") or [])):
@@ -150,7 +152,8 @@ def signature_problem(sig, known: set[str]) -> str | None:
 def _markers_ok(items) -> bool:
     return isinstance(items, list) and all(
         isinstance(m, dict) and set(m) <= MARKER_FIELDS and isinstance(m.get("label"), str)
-        and _regex_ok(m.get("pattern")) and m.get("kind", "quest") in ("quest", "pcvr") for m in items)
+        and _regex_ok(m.get("pattern")) and m.get("kind", "quest") in ("quest", "pcvr")
+        and m.get("runtime") in (None, "lepton", "venture") for m in items)
 
 
 def merge_remote(bundled: dict, text: str | None) -> dict:
@@ -266,7 +269,8 @@ def applied_patches(package: str | None) -> set[str]:
 
 
 def triage(log: str, state: str = "UNKNOWN", package: str | None = None, crash: str = "",
-           kernel: str = "", headless: bool = False, applied: set[str] | None = None) -> TriageResult:
+           kernel: str = "", headless: bool = False, applied: set[str] | None = None,
+           runtime: str | None = None) -> TriageResult:
     """`crash` = the container's crash logcat (tombstones come from crash_dump's pid, so it isn't pid-filtered);
     `kernel` = kernel log lines of a play session ("kernel: …", GPU hangs; agent session_log); `headless` = a launch
     test (no headset worn): what happens after a `headless_end` line doesn't count against the game. `applied` = the
@@ -276,19 +280,20 @@ def triage(log: str, state: str = "UNKNOWN", package: str | None = None, crash: 
     if applied is None and any(sig.get("unless_patch") for sig in db["signatures"]):
         applied = applied_patches(package)
     kind = "pcvr" if package and package.startswith("rift.") else "quest"  # Proton/Revive logs vs Lepton logcat
+    runtime = runtime or "lepton"
     lines = game_lines(log, package) if kind == "quest" else [ANSI.sub("", ln) for ln in log.splitlines()]
     lines += [ANSI.sub("", ln) for ln in crash.splitlines()]
     lines += [ANSI.sub("", ln) for ln in kernel.splitlines()]
     text = "\n".join(lines)
     res = TriageResult(state, None)
     for m in db["milestones"]:
-        if m.get("kind", "quest") != kind:
+        if m.get("kind", "quest") != kind or (m.get("runtime") and m["runtime"] != runtime):
             continue
         if re.search(m["pattern"], text):
             res.milestones.append(m["label"])
             res.milestone = m["label"]
     for sig in db["signatures"]:
-        if sig.get("kind", "quest") != kind:
+        if sig.get("kind", "quest") != kind or (sig.get("runtime") and sig["runtime"] != runtime):
             continue
         hit = re.search(sig["pattern"], text)
         if hit and sig.get("unless") and re.search(sig["unless"], text):
@@ -310,7 +315,9 @@ def triage(log: str, state: str = "UNKNOWN", package: str | None = None, crash: 
               for h in sig.get("supersedes") or []}
     res.findings = [f for f in res.findings if f.id not in hidden]
     if headless:
-        _forgive_headless_end(res, lines, db.get("headless_end") or [])
+        markers = [m for m in (db.get("headless_end") or [])
+                   if not m.get("runtime") or m["runtime"] == runtime]
+        _forgive_headless_end(res, lines, markers)
     fps = re.findall(r"pacing: ([0-9.]+) fps", text)
     if fps:
         res.fps = float(fps[-1])

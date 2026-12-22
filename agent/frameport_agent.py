@@ -1184,6 +1184,7 @@ def cmd_info(args):
         "steam_running": run(["pgrep", "-x", "steam"]).returncode == 0,
         "host_fixes": ensure_host_fixes(), "kernel_keys": key_usage(),
         "proton": cmd_proton_status({}) if args.get("proton", True) else None,
+        "venture_runtime": _venture_runtime_status(),
         "boot": boot_state(),
         "battery": battery_state(),
     }
@@ -10364,6 +10365,7 @@ def cmd_collect_diag(args):
     host["openxr_layers"] = sorted(os.listdir(layers)) if os.path.isdir(layers) else []
     host["kernel_keys"] = key_usage()
     host["containers_conf"] = _tail(CONTAINERS_CONF, 20000)
+    host["venture_runtime"] = _venture_runtime_status()
     host["podman"] = run(["podman", "ps", "-a", "--filter", "name=lepton", "--format",
                           "{{.Names}} {{.Status}}"]).stdout[-20000:]
     host["steam_running"] = run(["pgrep", "-x", "steam"]).returncode == 0
@@ -13695,7 +13697,7 @@ def _venture_paths(base, pkg, version_code, anchor):
 
 
 def _venture_launch_sh(*, runtime_dir, game_dir, data_dir, log_path, package, foveation="off",
-                       dynamic_level="high", fixed_level="medium", log_level=2):
+                       dynamic_level="high", fixed_level="medium", log_level=2, plays_log=None):
     modes = ("off", "fixed", "dynamic")
     levels = ("low", "medium", "high")
     if foveation not in modes:
@@ -13715,6 +13717,7 @@ def _venture_launch_sh(*, runtime_dir, game_dir, data_dir, log_path, package, fo
         f"DATA_DIR={shlex.quote(data_dir)}",
         f"LOG_FILE={shlex.quote(log_path)}",
         f"PACKAGE={shlex.quote(package)}",
+        f"PLAYS_LOG={shlex.quote(plays_log or os.path.join(os.path.dirname(os.path.dirname(log_path)), 'plays.log'))}",
         "",
         'if [ ! -x "$RUNTIME_BINARY" ]; then',
         '  echo "venture-runtime is missing or not executable: $RUNTIME_BINARY" >&2',
@@ -13729,12 +13732,17 @@ def _venture_launch_sh(*, runtime_dir, game_dir, data_dir, log_path, package, fo
         f"export VENTURE_FOVEATION_DYNAMIC_LEVEL={shlex.quote(dynamic_level)}",
         "export DISABLE_VULKAN_FDM_INJECTION_LAYER=1",
         "",
-        'exec "$RUNTIME_BINARY" \\',
+        'echo "start $(date +%s)" >>"$PLAYS_LOG" 2>/dev/null || true',
+        "trap 'echo \"end $(date +%s)\" >>\"$PLAYS_LOG\" 2>/dev/null || true' EXIT",
+        '"$RUNTIME_BINARY" \\',
         '  --game "$GAME_DIR" \\',
         '  --package "$PACKAGE" \\',
         '  --log "$LOG_FILE" \\',
         "  --account local \\",
         "  --no-leaderboard-writes",
+        "status=$?",
+        'echo "end $(date +%s)" >>"$PLAYS_LOG" 2>/dev/null || true',
+        "exit $status",
         "",
     ]
     return "\n".join(lines)
@@ -13956,7 +13964,8 @@ def cmd_venture_finalize(args):
     log_level = int(args.get("log_level", 2))
     script = _venture_launch_sh(runtime_dir=runtime_dir, game_dir=game_dir, data_dir=prep["data_dir"],
                                 log_path=prep["log"], package=pkg, foveation=foveation,
-                                dynamic_level=dynamic_level, fixed_level=fixed_level, log_level=log_level)
+                                dynamic_level=dynamic_level, fixed_level=fixed_level, log_level=log_level,
+                                plays_log=os.path.join(anchor, "plays.log"))
     launch_path = prep["launch_sh"]
     with open(launch_path + ".tmp", "w") as f:
         f.write(script)
@@ -14024,7 +14033,8 @@ def cmd_venture_configure(args):
     runtime_dir = dep.get("runtime", {}).get("dir") or VENTURE_RUNTIME_DIR
     script = _venture_launch_sh(runtime_dir=runtime_dir, game_dir=dep["game_dir"], data_dir=dep["data_dir"],
                                 log_path=dep["log"], package=pkg, foveation=foveation,
-                                dynamic_level=dynamic_level, fixed_level=fixed_level, log_level=log_level)
+                                dynamic_level=dynamic_level, fixed_level=fixed_level, log_level=log_level,
+                                plays_log=os.path.join(ANCHORS, pkg, "plays.log"))
     launch_path = os.path.join(ANCHORS, pkg, "launch.sh")
     with open(launch_path + ".tmp", "w") as f:
         f.write(script)

@@ -1731,6 +1731,48 @@ def converted_copies_size() -> int:
     return sum(p.stat().st_size for p in output_dir().rglob("*.apk") if p.is_file())
 
 
+def target_for_runtime(target: Target, runtime: str) -> Target:
+    """The same Frame connection with the target class for the selected runtime backend."""
+    if getattr(target, "kind", "") != "frame" or getattr(target, "runtime", "lepton") == runtime:
+        return target
+    if runtime == "venture":
+        from .targets.frame_venture import FrameVentureTarget
+
+        return FrameVentureTarget.from_target(target)
+    from .targets.frame_lepton import FrameLeptonTarget
+
+    return FrameLeptonTarget.from_target(target)
+
+
+def switch_runtime(package: str, choice: str, target: Target, reporter: Reporter | None = None,
+                   *, switch: bool = False) -> dict:
+    """Save the runtime preference and optionally reinstall an installed game under the new backend."""
+    from . import runtimes
+
+    entry = library.game(package)
+    if not entry:
+        raise ValueError(f"{package} is not in the library")
+    choice = runtimes.normalize_choice(choice)
+    library.update_game(package, lambda game: game.update(runtime=choice))
+    deployment = target.deployment(package) if hasattr(target, "deployment") else None
+    resolved = runtimes.resolve_runtime(library.game(package), choice, deployment)
+    current = runtimes.deployment_runtime(deployment)
+    out = {"package": package, "choice": choice, "runtime": resolved,
+           "installed": bool(deployment), "from": current if deployment else None, "switched": False}
+    if deployment and current != resolved:
+        out["warning"] = runtimes.SAVE_ISOLATION_WARNING
+        if not switch:
+            out["needs_switch"] = True
+            return out
+        reporter = reporter or Reporter()
+        reporter.log(runtimes.SAVE_ISOLATION_WARNING)
+        target.uninstall(package, keep_data=True)
+        new_target = target_for_runtime(target, resolved)
+        out["install"] = install_game(package, new_target, reporter)
+        out["switched"] = True
+    return out
+
+
 def remove_all_converted_copies() -> int:
     """Remove every converted APK in FramePort's output folder (installs convert again when needed)."""
     import shutil
@@ -2050,7 +2092,9 @@ def triage_session(package: str, target: Target) -> dict:
         return {}
     entry = library.game(package) or {}
     text = res.get("text") or ""
-    summary = session.analyze(text, package, entry, crash=res.get("crash") or "", kernel=res.get("kernel") or "")
+    runtime = getattr(target, "runtime", "lepton")
+    summary = session.analyze(text, package, entry, crash=res.get("crash") or "",
+                              kernel=res.get("kernel") or "", runtime=runtime)
     for f in summary["findings"]:
         f["suggest"] = useful_suggestions(package, f["suggest"])
     summary["suggestions"] = useful_suggestions(
