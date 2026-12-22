@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -437,6 +438,113 @@ class RemoteAndRuntimeTests(unittest.TestCase):
         self.assertIn("Refusing to remove path outside PoC roots", script)
         self.assertIn("remove_runtime", script)
         self.assertIn("keep_data", script)
+
+    def test_cleanup_keep_data_uses_runtime_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "poc"
+            runtime = base / "runtime"
+            game_dir = root / "game"
+            data_dir = root / "data"
+            game_dir.mkdir(parents=True)
+            data_dir.mkdir()
+            runtime.mkdir()
+            (game_dir / "game.apk").write_bytes(b"apk")
+            (data_dir / "save.dat").write_bytes(b"save")
+            (runtime / "venture-runtime").write_bytes(b"bin")
+            launch_sh = root / "launch.sh"
+            deployment = root / "deployment.json"
+            launch_sh.write_text("#!/bin/sh\n", encoding="utf-8")
+            deployment.write_text("{}", encoding="utf-8")
+            payload = {
+                "paths": {
+                    "frame_root": str(root),
+                    "game_dir": str(game_dir),
+                    "launch_sh": str(launch_sh),
+                    "deployment_json": str(deployment),
+                    "data_dir": str(data_dir),
+                    "anchor_dir": "",
+                },
+                "runtime_dir": str(runtime),
+                "keep_data": True,
+                "remove_runtime": False,
+                "remove_shortcut": False,
+            }
+            result = subprocess.run(
+                [sys.executable, "-c", vp._REMOTE_CLEANUP_SCRIPT],
+                input=json.dumps(payload),
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertTrue(report["ok"])
+            self.assertFalse(game_dir.exists())
+            self.assertFalse(launch_sh.exists())
+            self.assertFalse(deployment.exists())
+            self.assertTrue(data_dir.is_dir())
+            self.assertTrue((runtime / "venture-runtime").is_file())
+            self.assertIn(str(data_dir), report["kept"])
+            self.assertIn(str(runtime), report["kept"])
+
+    def test_summarize_log_extracts_timeline_and_markers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "launch.log"
+            log.write_text(
+                "     100.000 1234 I [timeline] t=1m fps=90.0 worst_frame_ms=12.0 long_frames=1 "
+                "frame_ms=8.0/9.0/10.0 cpu=120% top=\"UnityMain 50%\" gpu_busy=40% gpu_frame_ms=3.0 "
+                "wait_ms=2.0 app_ms=3.0 prep_ms=0.2 end_ms=0.1 margin_ms=10.0 min_margin_ms=5.0 "
+                "late=0 timeouts=100 eye=2016x2016 rec=2016x2016 faults=10 hard_faults=0 read_mib=1.0 "
+                "machine_cpu=30% cpu_mhz=2000/3000 cpu_c=50 private_mib=1000 gpu_mib=500/7000 "
+                "threads=100\n"
+                "     160.000 1234 I [timeline] t=2m fps=80.0 worst_frame_ms=20.0 long_frames=2 "
+                "frame_ms=9.0/10.0/11.0 cpu=110% top=\"UnityMain 50%\" gpu_busy=50% gpu_frame_ms=4.0 "
+                "wait_ms=2.5 app_ms=3.5 prep_ms=0.2 end_ms=0.1 margin_ms=9.0 min_margin_ms=4.0 "
+                "late=1 timeouts=110 eye=2016x2016 rec=2016x2016 faults=20 hard_faults=1 read_mib=2.0 "
+                "machine_cpu=35% cpu_mhz=2100/3000 cpu_c=55 private_mib=1100 gpu_mib=600/7000 "
+                "threads=101\n"
+                "     161.000 1234 I [xr] Frames submitted=100 xrEndFrame_errors=0 submission_fps=90.0\n"
+                "     162.000 1234 I [xr] Eye gaze: available (SteamVR/OpenXR); foveated rendering follows it\n"
+                "     163.000 1234 I [gfx] Foveation: eye-tracked with density maps (32x32 pixels per texel)\n"
+                "     164.000 1234 I [Unity] [Content] System initialized!\n"
+                "     165.000 1234 I [Unity] ItemDb regenerated!\n",
+                encoding="utf-8",
+            )
+            report = vp.summarize_log(log, "I")
+            self.assertEqual(report["label"], "I")
+            self.assertEqual(report["duration_s"], 65.0)
+            self.assertEqual(report["timeline_samples"], 2)
+            self.assertEqual(report["fps"]["median"], 85.0)
+            self.assertEqual(report["frame_ms_p50"]["median"], 8.5)
+            self.assertEqual(report["long_frames_total"], 3)
+            self.assertEqual(report["frames_submitted_max"], 100)
+            self.assertEqual(report["xr_end_frame_errors_max"], 0)
+            self.assertTrue(report["markers"]["system_initialized"])
+            self.assertTrue(report["markers"]["itemdb_regenerated"])
+            self.assertTrue(report["foveation"]["eye_gaze_available"])
+            self.assertTrue(report["foveation"]["eye_tracked_density"])
+
+    def test_benchmark_report_groups_labels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            logs = []
+            for label, name, fps in (("V", "v1.log", 90.0), ("I", "i1.log", 80.0), ("I", "i2.log", 100.0)):
+                log = base / name
+                log.write_text(
+                    f"     100.000 1234 I [timeline] t=1m fps={fps} worst_frame_ms=12.0 long_frames=0 "
+                    "frame_ms=8.0/9.0/10.0 cpu=120% top=\"UnityMain 50%\" gpu_busy=40% gpu_frame_ms=3.0 "
+                    "wait_ms=2.0 app_ms=3.0 prep_ms=0.2 end_ms=0.1 margin_ms=10.0 min_margin_ms=5.0 "
+                    "late=0 timeouts=100 eye=2016x2016 rec=2016x2016 faults=10 hard_faults=0 read_mib=1.0 "
+                    "machine_cpu=30% cpu_mhz=2000/3000 cpu_c=50 private_mib=1000 gpu_mib=500/7000 "
+                    "threads=100\n",
+                    encoding="utf-8",
+                )
+                logs.append((label, log))
+            report = vp.build_benchmark_report(logs)
+            self.assertEqual(report["arms"]["V"]["samples"], 1)
+            self.assertEqual(report["arms"]["I"]["samples"], 2)
+            self.assertEqual(report["arms"]["I"]["fps"]["median"], 90.0)
+            self.assertEqual(len(report["samples"]), 3)
 
     def test_custom_runtime_url_requires_sha(self):
         class Args:

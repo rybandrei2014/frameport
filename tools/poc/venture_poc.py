@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 import posixpath
+import re
 import shlex
 import shutil
 import struct
@@ -1476,14 +1477,14 @@ else:
         shutil.rmtree(paths["data_dir"])
         removed.append(paths["data_dir"])
 
+runtime_dir = payload.get("runtime_dir") or paths.get("runtime_dir")
 if remove_runtime:
-    runtime_dir = paths["runtime_dir"]
-    if os.path.isdir(runtime_dir):
+    if runtime_dir and os.path.isdir(runtime_dir):
         guard(runtime_dir, [os.path.expanduser("~/.local/share/frameport/poc")])
         shutil.rmtree(runtime_dir)
         removed.append(runtime_dir)
-else:
-    kept.append(paths["runtime_dir"])
+elif runtime_dir:
+    kept.append(runtime_dir)
 
 shortcut_removed = []
 if remove_shortcut and anchor_dir:
@@ -1698,6 +1699,7 @@ def cmd_remote_cleanup(args: argparse.Namespace) -> dict[str, Any]:
     dep = _load_deployment(Path(args.staging).resolve())
     payload = {
         "paths": dep["paths"],
+        "runtime_dir": dep["runtime"]["dir"],
         "keep_data": args.keep_data,
         "remove_runtime": args.remove_runtime,
         "remove_shortcut": args.remove_shortcut,
@@ -1818,6 +1820,219 @@ def cmd_remote_lepton_check(args: argparse.Namespace) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# G7 log summarization
+# ---------------------------------------------------------------------------
+
+_TIMELINE_KEYS = {
+    "t": r"\bt=(\d+)m\b",
+    "fps": r"\bfps=([\d.]+)",
+    "worst_frame_ms": r"\bworst_frame_ms=([\d.]+)",
+    "long_frames": r"\blong_frames=(\d+)",
+    "frame_ms": r"\bframe_ms=([\d.]+)/([\d.]+)/([\d.]+)",
+    "cpu": r"\bcpu=([\d.]+)%",
+    "gpu_busy": r"\bgpu_busy=(\d+)%",
+    "gpu_frame_ms": r"\bgpu_frame_ms=([\d.]+)",
+    "wait_ms": r"\bwait_ms=([\d.]+)",
+    "app_ms": r"\bapp_ms=([\d.]+)",
+    "margin_ms": r"\bmargin_ms=([-\d.]+)",
+    "min_margin_ms": r"\bmin_margin_ms=([-\d.]+)",
+    "late": r"\blate=(\d+)",
+    "timeouts": r"\btimeouts=(\d+)",
+    "eye": r"\beye=(\d+x\d+)",
+    "faults": r"\bfaults=(\d+)",
+    "hard_faults": r"\bhard_faults=(\d+)",
+    "read_mib": r"\bread_mib=([\d.]+)",
+    "machine_cpu": r"\bmachine_cpu=(\d+)%",
+    "cpu_mhz": r"\bcpu_mhz=(\d+)/(\d+)",
+    "private_mib": r"\bprivate_mib=(\d+)",
+    "gpu_mib": r"\bgpu_mib=(\d+)/(\d+)",
+    "threads": r"\bthreads=(\d+)",
+}
+
+
+def _stats(values: list[float]) -> dict[str, Any] | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    n = len(ordered)
+    median = ordered[n // 2] if n % 2 else (ordered[n // 2 - 1] + ordered[n // 2]) / 2
+    return {
+        "count": n,
+        "mean": round(sum(ordered) / n, 3),
+        "median": round(median, 3),
+        "min": round(ordered[0], 3),
+        "max": round(ordered[-1], 3),
+    }
+
+
+def _timeline_value(line: str, key: str) -> Any:
+    pattern = _TIMELINE_KEYS[key]
+    match = re.search(pattern, line)
+    if not match:
+        return None
+    if key in ("frame_ms", "cpu_mhz", "gpu_mib"):
+        return [float(match.group(i)) for i in range(1, match.group(0).count("/") + 2)]
+    raw = match.group(1)
+    if key in ("eye",):
+        return raw
+    if key in ("fps", "worst_frame_ms", "cpu", "gpu_frame_ms", "wait_ms", "app_ms", "margin_ms",
+               "min_margin_ms", "read_mib"):
+        return float(raw)
+    return int(raw)
+
+
+def summarize_log(log_path: Path, label: str | None = None) -> dict[str, Any]:
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    timeline: list[dict[str, Any]] = []
+    frames_submitted = 0
+    xr_end_frame_errors = 0
+    timestamps: list[float] = []
+    foveation_last = ""
+    eye_gaze = False
+    eye_tracked_density = False
+    system_initialized = False
+    itemdb_regenerated = False
+    waiting_for_platform = False
+    error_lines = 0
+    for line in text.splitlines():
+        stamp = re.match(r"^\s+([\d.]+)\s+\d+\s+", line)
+        if stamp:
+            timestamps.append(float(stamp.group(1)))
+        if "E [" in line or "FATAL" in line or "Fatal" in line:
+            error_lines += 1
+        if "System initialized!" in line:
+            system_initialized = True
+        if "ItemDb regenerated!" in line:
+            itemdb_regenerated = True
+        if "Waiting for Platform" in line:
+            waiting_for_platform = True
+        if "Eye gaze: available" in line:
+            eye_gaze = True
+        if "Foveation: eye-tracked with density maps" in line:
+            eye_tracked_density = True
+        if "Foveation:" in line:
+            foveation_last = line.strip()
+        if "[timeline]" in line and "fps=" in line:
+            sample = {key: _timeline_value(line, key) for key in _TIMELINE_KEYS}
+            sample["raw"] = line.strip()
+            timeline.append(sample)
+        submitted = re.search(r"Frames submitted=(\d+).*?xrEndFrame_errors=(\d+)", line)
+        if submitted:
+            frames_submitted = max(frames_submitted, int(submitted.group(1)))
+            xr_end_frame_errors = max(xr_end_frame_errors, int(submitted.group(2)))
+    fps_values = [s["fps"] for s in timeline if s.get("fps") is not None]
+    frame_p50 = [s["frame_ms"][0] for s in timeline if s.get("frame_ms")]
+    frame_p95 = [s["frame_ms"][1] for s in timeline if s.get("frame_ms")]
+    frame_worst = [s["frame_ms"][2] for s in timeline if s.get("frame_ms")]
+    worst = [s["worst_frame_ms"] for s in timeline if s.get("worst_frame_ms") is not None]
+    gpu_busy = [s["gpu_busy"] for s in timeline if s.get("gpu_busy") is not None]
+    gpu_frame = [s["gpu_frame_ms"] for s in timeline if s.get("gpu_frame_ms") is not None]
+    cpu = [s["cpu"] for s in timeline if s.get("cpu") is not None]
+    machine_cpu = [s["machine_cpu"] for s in timeline if s.get("machine_cpu") is not None]
+    private_mib = [s["private_mib"] for s in timeline if s.get("private_mib") is not None]
+    gpu_mib = [s["gpu_mib"][0] for s in timeline if s.get("gpu_mib")]
+    long_frames = sum(s.get("long_frames") or 0 for s in timeline)
+    faults = sum(s.get("faults") or 0 for s in timeline)
+    hard_faults = sum(s.get("hard_faults") or 0 for s in timeline)
+    return {
+        "ok": True,
+        "label": label,
+        "log": str(log_path),
+        "duration_s": round(timestamps[-1] - timestamps[0], 3) if len(timestamps) >= 2 else None,
+        "timeline_samples": len(timeline),
+        "fps": _stats(fps_values),
+        "frame_ms_p50": _stats(frame_p50),
+        "frame_ms_p95": _stats(frame_p95),
+        "frame_ms_worst": _stats(frame_worst),
+        "worst_frame_ms": _stats(worst),
+        "long_frames_total": long_frames,
+        "gpu_busy_pct": _stats(gpu_busy),
+        "gpu_frame_ms": _stats(gpu_frame),
+        "cpu_pct": _stats(cpu),
+        "machine_cpu_pct": _stats(machine_cpu),
+        "private_mib_max": max(private_mib) if private_mib else None,
+        "gpu_mib_max": max(gpu_mib) if gpu_mib else None,
+        "faults_total": faults,
+        "hard_faults_total": hard_faults,
+        "frames_submitted_max": frames_submitted,
+        "xr_end_frame_errors_max": xr_end_frame_errors,
+        "error_lines": error_lines,
+        "markers": {
+            "system_initialized": system_initialized,
+            "itemdb_regenerated": itemdb_regenerated,
+            "waiting_for_platform": waiting_for_platform,
+        },
+        "foveation": {
+            "eye_gaze_available": eye_gaze,
+            "eye_tracked_density": eye_tracked_density,
+            "last_line": foveation_last,
+        },
+    }
+
+
+def _cmd_summarize_log(args: argparse.Namespace) -> None:
+    report = summarize_log(args.log, args.label)
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    _print_json(report)
+
+
+def build_benchmark_report(logs: list[tuple[str, Path]]) -> dict[str, Any]:
+    samples = [summarize_log(path, label) for label, path in logs]
+    arms: dict[str, Any] = {}
+    for label in sorted({sample["label"] for sample in samples if sample.get("label")}):
+        items = [sample for sample in samples if sample.get("label") == label]
+
+        def sample_medians(group: list[dict[str, Any]], key: str) -> list[float]:
+            return [
+                float(sample[key]["median"])
+                for sample in group
+                if isinstance(sample.get(key), dict) and sample[key].get("median") is not None
+            ]
+
+        arms[label] = {
+            "samples": len(items),
+            "fps": _stats(sample_medians(items, "fps")),
+            "frame_ms_p50": _stats(sample_medians(items, "frame_ms_p50")),
+            "gpu_frame_ms": _stats(sample_medians(items, "gpu_frame_ms")),
+            "gpu_busy_pct": _stats(sample_medians(items, "gpu_busy_pct")),
+            "cpu_pct": _stats(sample_medians(items, "cpu_pct")),
+            "markers": {
+                "system_initialized": all(sample["markers"]["system_initialized"] for sample in items),
+                "itemdb_regenerated": all(sample["markers"]["itemdb_regenerated"] for sample in items),
+                "eye_gaze_available": all(sample["foveation"]["eye_gaze_available"] for sample in items),
+                "eye_tracked_density": all(sample["foveation"]["eye_tracked_density"] for sample in items),
+            },
+        }
+    return {
+        "ok": True,
+        "samples": samples,
+        "arms": arms,
+        "notes": [
+            "Single-run summaries are not conclusive; use 3+ samples per arm per the Phase 0 plan.",
+            "Arm L uses a FramePort-patched APK; arms V and I use the original APK and are the direct comparison.",
+        ],
+    }
+
+
+def _cmd_benchmark_report(args: argparse.Namespace) -> None:
+    logs: list[tuple[str, Path]] = []
+    for item in args.log:
+        label, sep, path = item.partition("=")
+        if not sep or not label or not path:
+            raise PocError(f"--log must be LABEL=PATH, got {item!r}")
+        logs.append((label, Path(path)))
+    if not logs:
+        raise PocError("At least one --log LABEL=PATH is required.")
+    report = build_benchmark_report(logs)
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    _print_json(report)
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -1874,6 +2089,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_val.add_argument("--game-dir", type=Path, default=None, help="Also verify files/sizes/sha256 in this directory.")
     p_val.add_argument("--require-plan-json", action="store_true")
     p_val.set_defaults(func=_cmd_validate_plan)
+
+    p_sum = sub.add_parser("summarize-log", help="Summarize a Venture launch.log for G7 benchmarking.")
+    p_sum.add_argument("log", type=Path)
+    p_sum.add_argument("--label", default=None, help="Optional arm/sample label (for example V or I).")
+    p_sum.add_argument("--out", type=Path, default=None)
+    p_sum.set_defaults(func=_cmd_summarize_log)
+
+    p_bench = sub.add_parser("benchmark-report", help="Combine labeled Venture logs into a G7 benchmark report.")
+    p_bench.add_argument("--log", action="append", default=[], metavar="LABEL=PATH", help="Repeatable.")
+    p_bench.add_argument("--out", type=Path, default=None)
+    p_bench.set_defaults(func=_cmd_benchmark_report)
 
     p_sh = sub.add_parser("launch-sh", help="Render a Venture-specific PoC launch.sh.")
     p_sh.add_argument("--runtime-dir", default=DEFAULT_RUNTIME_DIR)
