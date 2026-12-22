@@ -1,0 +1,190 @@
+diff --git a/src/runtime/hle/ovrplatform/library.cpp b/src/runtime/hle/ovrplatform/library.cpp
+index 08bbe49..f3d5802 100644
+--- a/src/runtime/hle/ovrplatform/library.cpp
++++ b/src/runtime/hle/ovrplatform/library.cpp
+@@ -18,14 +18,20 @@ std::unique_ptr<Session> make_runtime_session(
+     const AppIdentity& app, const std::filesystem::path& install,
+     std::shared_ptr<PipeChannel> channel) {
+   auto http = meta_http_transport();
+-  auto provider = channel
+-      ? brokered_provider(app, process_config().account_key, channel, http)
+-      : owned_library_provider(
+-            app, runtime_secret_store(process_config().account_key), http);
+-  if (!channel)
++  const auto account = process_config().account_key;
++  std::shared_ptr<Provider> provider;
++  if (account == "local") {
++    provider = local_provider(app);
++    log::info("ovrplatform",
++              "local account: using the local Platform stand-in; no Meta identity or entitlement");
++  } else if (channel) {
++    provider = brokered_provider(app, account, channel, http);
++  } else {
++    provider = owned_library_provider(app, runtime_secret_store(account), http);
+     log::warn("accounts",
+               "CLI credential fallback: the launching account's profile token is "
+               "readable by game code. Use the launcher for credential isolation.");
++  }
+   auto session = make_runtime_session(app, provider);
+   if (!install.empty()) {
+     auto state = paths::data_dir() / "accounts" / process_config().account_key /
+diff --git a/src/runtime/hle/ovrplatform/provider.cpp b/src/runtime/hle/ovrplatform/provider.cpp
+index 0c40bc4..8ce11f9 100644
+--- a/src/runtime/hle/ovrplatform/provider.cpp
++++ b/src/runtime/hle/ovrplatform/provider.cpp
+@@ -9,6 +9,7 @@
+ #include <nlohmann/json.hpp>
+ #include <stdexcept>
+ 
++#include "common/digest.h"
+ #include "common/log.h"
+ #include "hle/ovrplatform/diagnostics.h"
+ #include "hle/ovrplatform/identity_iap.h"
+@@ -517,6 +518,63 @@ class OwnedLibrary final : public Provider {
+   std::once_flag cache_once_;
+   std::unique_ptr<IapCache> cache_;
+ };
++class LocalLibrary final : public Provider {
++ public:
++  explicit LocalLibrary(AppIdentity app) : app_(std::move(app)) {}
++  Error prepare() override {
++    if (!valid_id(app_.app_id) || app_.package.empty() ||
++        (!app_.binary_id.empty() && !valid_id(app_.binary_id)) || app_.version_code <= 0)
++      return failure(ErrorCode::identity_mismatch);
++    return {};
++  }
++  void declare_app_id(std::string_view id) override {
++    if (valid_id(id)) app_.app_id = std::string(id);
++  }
++  Result entitlement(std::stop_token stop) override {
++    if (stop.stop_requested()) return {failure(ErrorCode::cancelled)};
++    return {};
++  }
++  Result logged_in_user(std::stop_token stop) override {
++    if (stop.stop_requested()) return {failure(ErrorCode::cancelled)};
++    return {{}, {local_user_id(app_), "Player", "Player"}, {}};
++  }
++  Result access_token(std::stop_token stop) override {
++    if (stop.stop_requested()) return {failure(ErrorCode::cancelled)};
++    return {failure(ErrorCode::unsupported)};
++  }
++  Result user_proof(std::stop_token stop) override {
++    if (stop.stop_requested()) return {failure(ErrorCode::cancelled)};
++    std::string seed = "venture-local-user-proof";
++    seed.push_back('\0');
++    seed += app_.package;
++    seed.push_back('\0');
++    seed += app_.app_id;
++    return {{}, {}, digest::sha256(
++        {reinterpret_cast<const std::uint8_t*>(seed.data()), seed.size()})};
++  }
++  Result service(std::string_view name, const RequestArgs& args,
++                 std::stop_token stop) override {
++    if (stop.stop_requested()) return {failure(ErrorCode::cancelled)};
++    if (args.error) return {args.error};
++    if (name == "ovr_IAP_GetViewerPurchases" ||
++        name == "ovr_IAP_GetViewerPurchasesDurableCache")
++      return {{}, {}, {}, Model{"PurchaseArray", {{"NextUrl", std::string{}}}}};
++    return {unsupported_operation(name)};
++  }
++
++ private:
++  static Id local_user_id(const AppIdentity& app) {
++    std::string seed = app.package;
++    seed.push_back('\0');
++    seed += app.app_id;
++    const auto hash = digest::sha256(
++        {reinterpret_cast<const std::uint8_t*>(seed.data()), seed.size()});
++    std::uint32_t suffix = 0;
++    std::from_chars(hash.data(), hash.data() + 8, suffix, 16);
++    return 0x53444835EC580000ull + suffix;
++  }
++  AppIdentity app_;
++};
+ }  // namespace
+ 
+ Error failure(ErrorCode code) {
+@@ -605,6 +663,9 @@ std::shared_ptr<Provider> owned_library_provider(
+   return std::make_shared<OwnedLibrary>(std::move(app), std::move(stores),
+                                         std::move(http));
+ }
++std::shared_ptr<Provider> local_provider(AppIdentity app) {
++  return std::make_shared<LocalLibrary>(std::move(app));
++}
+ AuthProbe probe_application_auth(const AppIdentity& app, SecretStore& store, HttpTransport& http,
+                                  std::stop_token stop) {
+   AuthProbe out;
+diff --git a/src/runtime/hle/ovrplatform/provider.h b/src/runtime/hle/ovrplatform/provider.h
+index 7d09ce7..f425e20 100644
+--- a/src/runtime/hle/ovrplatform/provider.h
++++ b/src/runtime/hle/ovrplatform/provider.h
+@@ -164,6 +164,7 @@ std::shared_ptr<Provider> owned_library_provider(
+     AppIdentity, std::shared_ptr<SecretStore>, std::shared_ptr<HttpTransport>);
+ std::shared_ptr<Provider> owned_library_provider(
+     AppIdentity, LaunchCredentials, std::shared_ptr<HttpTransport>);
++std::shared_ptr<Provider> local_provider(AppIdentity);
+ 
+ // Separate feasibility diagnostic. Never exposes candidate tokens to guest
+ // code; success means only that Meta returned a candidate, not proven scope.
+diff --git a/tests/runtime/ovrplatform_test.cpp b/tests/runtime/ovrplatform_test.cpp
+index 4c58c9e..570cdcb 100644
+--- a/tests/runtime/ovrplatform_test.cpp
++++ b/tests/runtime/ovrplatform_test.cpp
+@@ -43,6 +43,57 @@ TEST_CASE("Platform optional text on a null model preserves the request error an
+   CHECK(session.get(0, "ovr_User_GetImageUrl") == 0);
+ }
+ 
++TEST_CASE("Platform local account initializes with a local player and local proof") {
++  optest::Arena arena;
++  const AppIdentity app{"26291709480509388", "mr.com.rustltd.h3vr2", "", 200596};
++  auto provider = local_provider(app);
++  CHECK_FALSE(provider->prepare());
++  CHECK_FALSE(provider->entitlement({}).error);
++  CHECK(provider->access_token({}).error.code == ErrorCode::unsupported);
++  CHECK_FALSE(provider->user_proof({}).error);
++  CHECK(provider->user_proof({}).text.size() == 64);
++  RequestArgs iap;
++  auto purchases = provider->service("ovr_IAP_GetViewerPurchases", iap, {});
++  CHECK_FALSE(purchases.error);
++  CHECK(purchases.model.kind == "PurchaseArray");
++  CHECK(purchases.model.elements.empty());
++  Session session(app, provider, arena.memory());
++  REQUIRE(session.initialize(app.app_id) == InitResult::success);
++  CHECK(session.logged_in_user_id() != 0);
++  auto request = optest::invoke(session, "ovr_User_GetLoggedInUser");
++  auto message = optest::wait_pop(session);
++  CHECK(session.get(message, "ovr_Message_GetRequestID") == request);
++  CHECK(session.get(message, "ovr_Message_IsError") == 0);
++  auto user = session.get(message, "ovr_Message_GetUser");
++  REQUIRE(user != 0);
++  CHECK(session.get(user, "ovr_User_GetID") != 0);
++  session.free_message(message);
++  request = optest::invoke(session, "ovr_Entitlement_GetIsViewerEntitled");
++  message = optest::wait_pop(session);
++  CHECK(session.get(message, "ovr_Message_GetRequestID") == request);
++  CHECK(session.get(message, "ovr_Message_IsError") == 0);
++  session.free_message(message);
++  request = optest::invoke(session, "ovr_User_GetUserProof");
++  message = optest::wait_pop(session);
++  CHECK(session.get(message, "ovr_Message_GetRequestID") == request);
++  CHECK(session.get(message, "ovr_Message_IsError") == 0);
++  auto proof = session.get(message, "ovr_Message_GetUserProof");
++  REQUIRE(proof != 0);
++  auto nonce = optest::invoke(session, "ovr_UserProof_GetNonce", {proof});
++  REQUIRE(nonce != 0);
++  CHECK(std::string(g2h<const char>(nonce)).size() == 64);
++  session.free_message(message);
++  request = optest::invoke(session, "ovr_User_GetAccessToken");
++  message = optest::wait_pop(session);
++  CHECK(session.get(message, "ovr_Message_GetRequestID") == request);
++  CHECK(session.get(message, "ovr_Message_IsError") == 1);
++  auto error = session.get(message, "ovr_Message_GetError");
++  CHECK(static_cast<std::int32_t>(session.get(error, "ovr_Error_GetCode")) == -20000);
++  session.free_message(message);
++  session.shutdown();
++  CHECK(arena.live == 0);
++}
++
+ TEST_CASE("Platform registry, nested arrays and notifications use one owned model graph") {
+   optest::Arena arena;
+   Session session(optest::app(), std::make_shared<optest::FakeProvider>(), arena.memory());
