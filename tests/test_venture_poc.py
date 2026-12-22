@@ -11,6 +11,8 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "poc"))
 import venture_poc as vp  # noqa: E402
@@ -523,6 +525,32 @@ class RemoteAndRuntimeTests(unittest.TestCase):
             self.assertTrue(report["markers"]["itemdb_regenerated"])
             self.assertTrue(report["foveation"]["eye_gaze_available"])
             self.assertTrue(report["foveation"]["eye_tracked_density"])
+
+    def test_lepton_launch_checks_and_starts_anchor(self):
+        calls = []
+
+        def fake_run_remote(args, command, input_text=None, timeout=120):
+            calls.append(command)
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        args = SimpleNamespace(
+            host="steamos@frame",
+            port=None,
+            identity=None,
+            ssh_option=[],
+            package="com.rustltd.h3vr2",
+            anchor=None,
+            unit="frameport-poc-lepton-fallback",
+            no_systemd=False,
+        )
+        with patch.object(vp, "run_remote", fake_run_remote):
+            report = vp.cmd_remote_lepton_launch(args)
+        self.assertTrue(report["ok"])
+        self.assertTrue(report["anchor"].endswith("/Applications/quest-frame/com.rustltd.h3vr2"))
+        self.assertEqual(len(calls), 2)
+        self.assertIn("test -x", calls[0])
+        self.assertIn("systemd-run --user", calls[1])
+        self.assertIn("frameport-poc-lepton-fallback", calls[1])
 
     def test_benchmark_report_groups_labels(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1819,6 +1819,47 @@ def cmd_remote_lepton_check(args: argparse.Namespace) -> dict[str, Any]:
     return report
 
 
+def cmd_remote_lepton_launch(args: argparse.Namespace) -> dict[str, Any]:
+    anchor = args.anchor or _posix_join(DEFAULT_FRAME_HOME, "Applications/quest-frame", args.package)
+    launch_sh = _posix_join(anchor, "launch.sh")
+    log_path = _posix_join(anchor, "launch.log")
+    check = run_remote(args, f"test -x {shlex.quote(launch_sh)}", timeout=30)
+    if check.returncode != 0:
+        raise PocError(f"Production Lepton launch.sh not found or not executable: {launch_sh}")
+    if args.no_systemd:
+        command = (
+            f"cd -- {shlex.quote(anchor)} && nohup setsid bash {shlex.quote(launch_sh)} "
+            ">/dev/null 2>&1 & echo $!"
+        )
+        result = run_remote(args, command, timeout=60)
+        return {
+            "ok": result.returncode == 0,
+            "mode": "direct",
+            "pid": result.stdout.strip(),
+            "anchor": anchor,
+            "launch_sh": launch_sh,
+            "log_path": log_path,
+            "stderr": result.stderr.strip(),
+        }
+    command = (
+        f"systemd-run --user --collect --unit={shlex.quote(args.unit)} "
+        f"--property=WorkingDirectory={shlex.quote(anchor)} "
+        f"{shlex.quote(launch_sh)}"
+    )
+    result = run_remote(args, command, timeout=120)
+    return {
+        "ok": result.returncode == 0,
+        "mode": "systemd-run",
+        "unit": args.unit,
+        "anchor": anchor,
+        "launch_sh": launch_sh,
+        "log_path": log_path,
+        "exit_code": result.returncode,
+        "stdout": result.stdout.strip(),
+        "stderr": result.stderr.strip(),
+    }
+
+
 # ---------------------------------------------------------------------------
 # G7 log summarization
 # ---------------------------------------------------------------------------
@@ -2237,6 +2278,17 @@ def build_parser() -> argparse.ArgumentParser:
     _add_ssh_options(p_lc)
     p_lc.add_argument("--package", default="com.rustltd.h3vr2")
     p_lc.set_defaults(func=lambda a: _print_json(cmd_remote_lepton_check(a)))
+
+    p_ll = sub.add_parser(
+        "remote-lepton-launch",
+        help="Launch the production Lepton anchor script for fallback testing.",
+    )
+    _add_ssh_options(p_ll)
+    p_ll.add_argument("--package", default="com.rustltd.h3vr2")
+    p_ll.add_argument("--anchor", default=None, help="Override production anchor dir.")
+    p_ll.add_argument("--unit", default="frameport-poc-lepton-fallback")
+    p_ll.add_argument("--no-systemd", action="store_true", help="Run detached directly instead of systemd-run.")
+    p_ll.set_defaults(func=lambda a: _print_json(cmd_remote_lepton_launch(a)))
 
     return parser
 
