@@ -37,3 +37,7 @@ site/public/setup.sh
 /PRODUCT.md
 /DESIGN.md
 /.impeccable/
+
+# local Venture PoC staging and run evidence
+/.poc-staging/
+/phase0-artifacts/
