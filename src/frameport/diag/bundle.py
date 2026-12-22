@@ -36,7 +36,7 @@ Created by FramePort {version} on {created}. Personal data was replaced by place
 | app/settings.json | library settings and catalog sources |
 | app/display.json | GUI versions, window state; Windows display modes, GPU drivers and display/device event metadata |
 | app/usb.json | the USB cable link from this PC: its addresses next to the Frame's USB address, its network adapters |
-| frame/info.json, frame/host.json | the Frame: SteamOS build, Lepton/Proton, Venture runtime, OpenXR runtime,
+| frame/info.json, frame/host.json | the Frame: SteamOS build, Lepton/Proton, Venture runtime, OpenXR runtime,"""
 """ podman, kernel, USB"""
 """ keys |
 | frame/storage.json | the Frame's drives as FramePort sees them, block devices (lsblk), mounts under /run/media,"""
