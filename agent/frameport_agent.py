@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """FramePort agent: runs ON the Steam Frame (SteamOS, python3 stdlib only).
 
 The PC app uploads this file to ~/.local/share/frameport/agent/ and calls:
@@ -50,10 +50,24 @@ try:
 except ImportError:  # Windows: pc_revive loads this file for its VDF code only (GitHub #131)
     fcntl = None
 
-AGENT_VERSION = 132
+AGENT_VERSION = 133
 HOME = os.path.expanduser("~")
 STEAM = os.path.join(HOME, ".local/share/Steam")
 ANCHORS = os.path.join(HOME, "Applications/quest-frame")
+VENTURE_ROOT = os.path.join(HOME, ".local/share/frameport/venture")
+VENTURE_RUNTIME_VERSION = "0.3.1"
+VENTURE_RUNTIME_DIR = os.path.join(VENTURE_ROOT, "runtime", VENTURE_RUNTIME_VERSION)
+VENTURE_RUNTIME_BINARY = os.path.join(VENTURE_RUNTIME_DIR, "usr/venture/venture-runtime")
+VENTURE_LAYOUT_FILES = (
+    "usr/venture/venture-runtime",
+    "usr/venture/venture-framework.jar",
+    "usr/venture/venture-java-bridge.jar",
+    "usr/venture/java/jdk",
+    "usr/venture/libEGL.so",
+    "usr/venture/libGLESv2.so",
+    "usr/venture/licenses",
+    "usr/venture/LICENSE",
+)
 LEPTON_APPID = "3029110"  # fallback when no appmanifest names Lepton
 PKG_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$")
 VIDEO_CODEC_DIR = os.path.join(HOME, ".local/share/frameport/video-codec")
@@ -946,7 +960,7 @@ def battery_state():
     """The Frame's battery: {"percent", "status" (Charging/Discharging/Full/Not charging), "plugged", "draining"};
     None without one. "plugged" = a charger reports online (or the battery says it's charging/full); "draining" = the
     battery's own gauge says Discharging (with a charger: it supplies less than the Frame uses, or just booted).
-    On the Frame (2026-10-03): max1720x_bat (Battery), pm8550b-charger (Unknown), tcpm …typec (USB, online=1)."""
+    On the Frame (2026-10-03): max1720x_bat (Battery), pm8550b-charger (Unknown), tcpm вЂ¦typec (USB, online=1)."""
     def read(path):
         try:
             with open(path) as f:
@@ -1489,7 +1503,7 @@ def remove_tree(path):
 
 
 def grid_files(grid, appid):
-    """A shortcut's grid artwork (<appid>p.jpg, <appid>_hero.png, …): exact names, never another appid that merely
+    """A shortcut's grid artwork (<appid>p.jpg, <appid>_hero.png, вЂ¦): exact names, never another appid that merely
     starts with the same digits."""
     pat = re.compile(rf"^{re.escape(str(appid))}(p|_hero|_logo|_icon)?\.[A-Za-z0-9]+$")
     try:
@@ -2352,6 +2366,13 @@ def deployment_summary(dep):
             if key not in ("data_manifest", "configuration", "managed_config_files")}
 
 
+def is_venture_dep(dep):
+    runtime = dep.get("runtime") if isinstance(dep, dict) else None
+    if isinstance(runtime, dict):
+        return runtime.get("backend") == "venture"
+    return runtime == "venture"
+
+
 def cmd_list_installed(args):
     games = []
     table = mounts()
@@ -2388,6 +2409,12 @@ def cmd_list_installed(args):
             dep["apk_present"] = os.path.isfile(exe)
             dep["apk_size"] = sum((dep.get("files") or {}).get("game", {}).values())
             dep.pop("files", None)  # large; not needed by the PC
+        elif is_venture_dep(dep):
+            game_dir = dep.get("game_dir") or os.path.join(
+                dep["base"], "venture", "games", dep["package"], str(dep.get("version_code", "")))
+            apk = os.path.join(game_dir, dep.get("apk", "game.apk"))
+            dep["apk_present"] = os.path.isfile(apk)
+            dep["apk_size"] = os.path.getsize(apk) if dep["apk_present"] else 0
         else:
             apk = os.path.join(dep["base"], "lepton-app/game.apk")
             dep["apk_present"] = os.path.exists(apk)
@@ -2405,7 +2432,7 @@ def steam_gameid(appid):
 NOT_IN_LIBRARY = "not in the Frame's Steam library"
 
 # Fallback library entry (GitHub #21/#30): on some Frames Steam never picks up the shortcuts FramePort writes into
-# shortcuts.vdf (Play: "Game configuration unavailable", Steam's log: RequestingLicense → AppError_9), while games
+# shortcuts.vdf (Play: "Game configuration unavailable", Steam's log: RequestingLicense в†’ AppError_9), while games
 # registered through Steam's devkit interface work there (Valve's Devkit Management Tool, MIT: the same pipe command,
 # ~/devkit-game/<gameid>/ + <gameid>-argv.json/-settings.json). Steam adds those live, without a restart, and runs
 # argv[0] relative to the game's folder: a link to the game's launch.sh. Steam names them "Devkit Game: <gameid>"
@@ -3389,7 +3416,7 @@ def overlay_entry(app):
 
 def cmd_register_vr_overlay(args):
     """Register an installed app as a SteamVR overlay app: {package, autostart, app (its bundled manifest's overlay
-    entry, optional), manifest_dir (that manifest's folder in the app's files)} → register_overlay()'s result. The
+    entry, optional), manifest_dir (that manifest's folder in the app's files)} в†’ register_overlay()'s result. The
     deployment records it (overlay apps skip launch tests and don't count as a running game)."""
     pkg = check_pkg(args["package"])
     dep = deployment(pkg)
@@ -4219,7 +4246,7 @@ def set_folder_lines(text, pkg, wanted):
 
 
 def extra_folder_path(value, home=HOME):
-    """(the checked real path, the /sdcard name) of an extra folder setting: relative to home, ~/…, or an absolute
+    """(the checked real path, the /sdcard name) of an extra folder setting: relative to home, ~/вЂ¦, or an absolute
     path in home. Raises AgentError for anything outside home, hidden, missing or not a folder."""
     value = str(value or "").strip()
     if not value or "\n" in value or "\0" in value or ":" in value:
@@ -7120,7 +7147,7 @@ def cmd_finalize(args):
     base, anchor, incoming = prep["base"], prep["anchor"], prep["incoming"]
     lepton = prep["lepton"]
     if not lepton:
-        raise AgentError("Lepton is not installed (Developer Mode → install/launch 'Lepton Development' once)")
+        raise AgentError("Lepton is not installed (Developer Mode в†’ install/launch 'Lepton Development' once)")
     app = os.path.join(base, "lepton-app")
     os.makedirs(os.path.join(app, "obb"), exist_ok=True)
     os.makedirs(anchor, exist_ok=True)
@@ -8337,7 +8364,7 @@ def set_libovr_redirect(base, exe_rel, enabled, bundled=False):
     """LoadLibrary redirect (pure runtime substitution): put LibOVRRT{64,32}_1.dll in the game's own DLL search dir as
     a symlink to Revive's LibReviveXR runtime, so the game's Oculus SDK finds a runtime to load. The symlink keeps the
     DLL in the revive/ folder, so its sibling dependencies still resolve. This does NOT touch the game's runtime
-    signature check — a build that verifies the Oculus signature of LibOVRRT will still reject Revive's (unsigned)
+    signature check вЂ” a build that verifies the Oculus signature of LibOVRRT will still reject Revive's (unsigned)
     runtime; this only helps builds that don't verify it. We only ever create/remove our own symlink, never a real
     DLL the game shipped. Removed when disabled."""
     game = os.path.join(base, "game")
@@ -8377,7 +8404,7 @@ def cmd_finalize_pcvr(args):
     base, anchor, appid, incoming = prep["base"], prep["anchor"], prep["appid"], prep["incoming"]
     tool = prep["proton"]
     if not tool:
-        raise AgentError("Proton isn't installed on the Frame yet (FramePort: Frame → Install Proton)")
+        raise AgentError("Proton isn't installed on the Frame yet (FramePort: Frame в†’ Install Proton)")
     exe_rel = os.path.normpath(args["exe"])
     if exe_rel.startswith("..") or os.path.isabs(exe_rel):
         raise AgentError(f"bad exe path {args['exe']!r}")
@@ -9262,13 +9289,15 @@ def cmd_uninstall(args):
     base = dep["base"]
     pcvr = dep.get("kind") == "pcvr"
     linux = dep.get("kind") == "linux"
-    if (pcvr_pids(base) if pcvr or linux else container_running(dep["appid"])):
+    venture = is_venture_dep(dep)
+    if (pcvr_pids(base) if pcvr or linux or venture else container_running(dep["appid"])):
         raise AgentError("the game is running")
     if is_overlay(dep) or os.path.exists(os.path.join(ANCHORS, pkg, OVERLAY_MANIFEST)):
         unregister_overlay(pkg)  # SteamVR forgets the overlay app (before its manifest's folder goes)
     keep_data = args.get("keep_data", True)
     names = ("game", "revive", "xrlayer", "shadercache", "incoming", "incoming-artwork") if pcvr else \
         ("app", "incoming", "incoming-artwork", "launch.log", "session.log") if linux else \
+        ("venture", "incoming", "incoming-artwork", "launch.log", "launch-test.log", "session.log") if venture else \
         ("lepton-app", "lepton-shaders", "incoming", "previous-game.apk")
     for name in names:
         p = os.path.join(base, name)
@@ -9617,14 +9646,15 @@ def cmd_stop(args):
     dep = deployment(pkg)
     out = {"stopped": bool(dep)}
     if dep:
-        if dep.get("kind") not in ("pcvr", "linux") and container_running(dep["appid"]):
+        venture = is_venture_dep(dep)
+        if dep.get("kind") not in ("pcvr", "linux") and not venture and container_running(dep["appid"]):
             # before the launch-test unit is stopped: systemd's TERM reaches Lepton too, whose teardown ends the
             # container at once (GitHub #480)
             out["paused"] = pause_app(dep["appid"], pkg)
         run(["systemctl", "--user", "stop", f"frameport-test-{dep['appid']}"])
         if dep.get("kind") == "pcvr":
             stop_pcvr(dep)
-        elif dep.get("kind") == "linux":
+        elif dep.get("kind") == "linux" or venture:
             for pid in pcvr_pids(dep["base"]):
                 run(["kill", "-TERM", pid])
         else:
@@ -9692,7 +9722,7 @@ def unity_logs(base, since=0.0):
 
 def game_logs(base, since=0.0):
     """The game's own logs from the Proton prefix, newest first: Unreal Saved/Logs/*.log (tail) and crash summaries
-    (Saved/Crashes/*/CrashContext.runtime-xml → error message + call stack), Unity's Player.log / crash error.log
+    (Saved/Crashes/*/CrashContext.runtime-xml в†’ error message + call stack), Unity's Player.log / crash error.log
     (agent v67), Revive's logs."""
     out = unity_logs(base, since)
     local = os.path.join(base, LOCAL_APPDATA)
@@ -9740,6 +9770,8 @@ def cmd_launch_test(args):
         return launch_test_pcvr(dep, anchor, log, seconds)
     if dep.get("kind") == "linux":
         return launch_test_linux(dep, anchor, log, seconds)
+    if is_venture_dep(dep):
+        return launch_test_venture(dep, anchor, log, seconds)
     if container_running(appid):
         raise AgentError("the game is already running")
     ensure_host_fixes()
@@ -9855,6 +9887,43 @@ def launch_test_linux(dep, anchor, log, seconds):
         f.write(text)
     return {"state": state, "elapsed": elapsed, "log": combined, "log_size": os.path.getsize(combined),
             "kind": "linux", "game_process": seen, "game_exited_at": exited_at, "missing_libraries": missing}
+
+
+def launch_test_venture(dep, anchor, log, seconds):
+    """Start a Venture game headless and see whether the runtime stays up."""
+    base, appid = dep["base"], dep["appid"]
+    if pcvr_pids(base):
+        raise AgentError("the game is already running")
+    unit = f"frameport-test-{appid}"
+    run(["systemctl", "--user", "reset-failed", unit])
+    mark_launch_test(anchor)
+    start = time.time()
+    p = run(["systemd-run", "--user", "--quiet", f"--unit={unit}", "--property=RemainAfterExit=no",
+             os.path.join(anchor, "launch.sh")])
+    if p.returncode:
+        raise AgentError("could not start the launcher: " + p.stderr[-300:])
+    state, seen, gone, exited_at = "RUNNING", False, 0, None
+    while time.time() - start < seconds:
+        time.sleep(2)
+        alive = bool(pcvr_pids(base))
+        seen = seen or alive
+        if run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode:
+            state = "EXITED" if seen else "NEVER_STARTED"
+            break
+        gone = gone + 1 if seen and not alive else 0
+        if gone >= 3:
+            state, exited_at = "EXITED", round(time.time() - start)
+            break
+    elapsed = round(time.time() - start)
+    run(["systemctl", "--user", "stop", unit])
+    for pid in pcvr_pids(base):
+        run(["kill", "-TERM", pid])
+    combined = os.path.join(base, "launch-test.log")
+    text = open(log, errors="replace").read()[-400000:] if os.path.exists(log) else ""
+    with open(combined, "w") as f:
+        f.write(text)
+    return {"state": state, "elapsed": elapsed, "log": combined, "log_size": os.path.getsize(combined),
+            "kind": "venture", "game_process": seen, "game_exited_at": exited_at}
 
 
 def launch_test_pcvr(dep, anchor, log, seconds):
@@ -10183,7 +10252,7 @@ TCP_STATES = {"01": "ESTABLISHED", "02": "SYN_SENT", "03": "SYN_RECV", "04": "FI
 
 
 def _remote_kind(hexaddr):
-    """/proc/net/tcp(6) remote address → loopback / local / internet (never the address itself: it would need
+    """/proc/net/tcp(6) remote address в†’ loopback / local / internet (never the address itself: it would need
     redacting, and what matters is whether the game waits on the internet)."""
     import ipaddress
     try:
@@ -10593,7 +10662,7 @@ def cmd_cleanup(args):
         on_drive = any(p != os.path.realpath(d) and _inside(p, os.path.realpath(d)) for d in drive_dirs) \
             and not any(_inside(p, os.path.realpath(b)) or _inside(os.path.realpath(b), p) for b in bases)
         if not on_drive and (not first or first.startswith(".") or p == ANCHORS or p.startswith(ANCHORS + os.sep)):
-            # only ordinary folders in the home folder: never dot folders (.ssh, .steam, .local, .config…)
+            # only ordinary folders in the home folder: never dot folders (.ssh, .steam, .local, .configвЂ¦)
             raise AgentError(f"refusing to remove {extra}")
         if os.path.exists(p):
             freed += (sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(p) for f in fs)
@@ -11522,7 +11591,7 @@ def not_started(text, waited, grace=30):
 # running FramePort games with fps, processes) and takes control lines (interval, process filter, end a process or a
 # game) until stdin closes. Sources (dev Frame, SteamOS 0.4.3, kernel 6.18, 2026-10-07): GPU busy = summed DRM fdinfo
 # `drm-engine-gpu` ns of every render-node fd (msm), GPU clock from devfreq 3d00000.gpu, 48 thermal zones grouped by
-# type, max34417 power monitors (µW; vph = the whole system), the max1720x battery gauge, FrameBridge's `pacing:` lines
+# type, max34417 power monitors (ВµW; vph = the whole system), the max1720x battery gauge, FrameBridge's `pacing:` lines
 # for fps. Cheap by design: a naive sample (fd scan of ~520 processes) cost 43 ms CPU, so kernel threads are skipped
 # after their first sighting and render fds are cached per process.
 PROC = "/proc"
@@ -11596,7 +11665,7 @@ def monitor_plan(modules=None):
 
 
 def read_cpu_times():
-    """[total, core0, core1, …] as (busy, all) jiffies from /proc/stat."""
+    """[total, core0, core1, вЂ¦] as (busy, all) jiffies from /proc/stat."""
     out = []
     for line in _rd(f"{PROC}/stat").splitlines():
         if not line.startswith("cpu"):
@@ -11664,7 +11733,7 @@ def temp_zones():
 
 
 def read_temps(zones):
-    """({group: hottest °C}, {group: {zone: °C}})"""
+    """({group: hottest В°C}, {group: {zone: В°C}})"""
     groups, detail = {}, {}
     for group, name, path in zones:
         v = _num(_rd(path))
@@ -11677,7 +11746,7 @@ def read_temps(zones):
 
 
 def power_rails():
-    """[(label, power*_input path)] of the max34417 power monitors (µW) that RAIL_GROUPS names."""
+    """[(label, power*_input path)] of the max34417 power monitors (ВµW) that RAIL_GROUPS names."""
     out = []
     for h in sorted(glob.glob(f"{SYS}/class/hwmon/hwmon*")):
         for lab in sorted(glob.glob(f"{h}/power*_label")):
@@ -11721,7 +11790,7 @@ def find_fan():
 
 
 class BatteryReader:
-    """battery_state() fields + watts (negative = draining), seconds to empty/full, health, cycles, °C. The gauge sits
+    """battery_state() fields + watts (negative = draining), seconds to empty/full, health, cycles, В°C. The gauge sits
     on I2C (~0.7 ms of kernel time per file on the Frame), so the paths are found once, current and voltage are read
     every 2 s and everything else every 10 s."""
     FAST = (("current", "current_now"), ("voltage", "voltage_now"))
@@ -11851,7 +11920,7 @@ def cgroup_dir(pid):
 
 
 def cgroup_usage(d):
-    """(cpu usage µs, memory bytes) of a cgroup directory."""
+    """(cpu usage Вµs, memory bytes) of a cgroup directory."""
     m = re.search(r"^usage_usec (\d+)", _rd(f"{d}/cpu.stat"), re.M)
     return (int(m.group(1)) if m else None), _num(_rd(f"{d}/memory.current"))
 
@@ -11891,7 +11960,7 @@ class Monitor:
         self.proc_prev = {}  # pid -> (cpu jiffies, time)
         self.cpu_prev = None
         self.net_prev = None
-        self.cg_prev = {}   # cgroup dir -> (usage µs, time)
+        self.cg_prev = {}   # cgroup dir -> (usage Вµs, time)
         self.logs = {}      # launch.log path -> [offset, fps, avg ms, time of the line]
         self.deps = []
         self.deps_at = -1e9
@@ -12329,7 +12398,7 @@ def monitor_session(stdin, stdout, monitor=None, sleep=time.sleep, max_ticks=Non
     """Long-lived: prints {"ready": 1, "static": {...}}, then one sample per tick. Control lines on stdin:
     {"interval": 1|2|5}, {"procs": "game"|"steam"|"all"}, {"pause": bool}, {"modules": [...]|"all"} (v73: only those
     collectors run, see monitor_plan), {"id": n, "kill": pid, "sig": "TERM"|"KILL", "force": bool}, {"id": n,
-    "end_game": package} (each with an id gets {"reply": n, "ok": …}). Ends at EOF or when the SSH session (parent)
+    "end_game": package} (each with an id gets {"reply": n, "ok": вЂ¦}). Ends at EOF or when the SSH session (parent)
     is gone."""
     import threading
 
@@ -13139,7 +13208,7 @@ def fetch_save_snapshot(args, out, err):
 # ------------------------------------------------------------------------------------------ Files tab (GitHub #532)
 # The PC's Files tab browses most locations over SFTP. Two things need the agent: a game's internal storage (Lepton's
 # /data/data/<pkg>, where Unreal and Unity keep saves), whose files belong to the container's mapped user ids and are
-# only reachable in podman's user namespace (like save backups), and "Move to…", which copies on the Frame when the
+# only reachable in podman's user namespace (like save backups), and "Move toвЂ¦", which copies on the Frame when the
 # two folders are on different file systems. Saves are never changed while the game runs (its launch lock is held).
 FILES_CHUNK = 1 << 20
 
@@ -13166,7 +13235,7 @@ def _files_name(name):
 
 
 def _files_lepton_link(path):
-    """One of Lepton's links at the top of a game's /sdcard (Movies → ~/Videos, …): moving it breaks the game's view
+    """One of Lepton's links at the top of a game's /sdcard (Movies в†’ ~/Videos, вЂ¦): moving it breaks the game's view
     of the shared folders."""
     parent = os.path.dirname(os.path.normpath(path))
     return (os.path.islink(path) and os.path.basename(parent) == "external"
@@ -13253,7 +13322,7 @@ def _saves_ns_reply(op, args, here):
 
 
 def cmd_saves_files(args):
-    """The Files tab's "<game> — saves" location (the game's /data/data/<pkg>): op info | list (path, hidden) |
+    """The Files tab's "<game> вЂ” saves" location (the game's /data/data/<pkg>): op info | list (path, hidden) |
     mkdir (parent, name) | rename (path, name) | delete (paths). Changes are refused while the game runs and hold its
     launch lock; info and list also work while it runs (info says whether it does)."""
     _pkg, dep, _roots = saves_context(args)
@@ -13409,7 +13478,7 @@ def saves_put_session(args, inp, out):
         return 1
 
 
-# --- Move to…
+# --- Move toвЂ¦
 def _files_end(end):
     """(root, package or None) of one end of a move: {"saves": pkg} = that game's internal storage, else {"root":
     an absolute folder} (one of the Files tab's locations; never / itself)."""
@@ -13595,6 +13664,396 @@ def files_move_session(args, out):
         except OSError:
             pass
         return 1
+
+
+def _venture_runtime_status(runtime_dir=None):
+    runtime_dir = runtime_dir or VENTURE_RUNTIME_DIR
+    binary = os.path.join(runtime_dir, "usr/venture/venture-runtime")
+    missing = [rel for rel in VENTURE_LAYOUT_FILES if not os.path.exists(os.path.join(runtime_dir, rel))]
+    executable = os.path.isfile(binary) and os.access(binary, os.X_OK)
+    out = {"version": VENTURE_RUNTIME_VERSION, "runtime_dir": runtime_dir, "binary": binary,
+           "missing": missing, "executable": executable, "installed": not missing and executable}
+    if os.path.isfile(binary):
+        out["binary_sha256"] = sha256_file(binary)
+    record_path = os.path.join(runtime_dir, "runtime-install.json")
+    if os.path.isfile(record_path):
+        try:
+            out["record"] = json.load(open(record_path))
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+def _venture_paths(base, pkg, version_code, anchor):
+    game_dir = os.path.join(base, "venture", "games", pkg, str(version_code))
+    data_dir = os.path.join(base, "venture-data")
+    incoming = os.path.join(base, "venture", "incoming", str(version_code))
+    log_path = os.path.join(base, "launch.log")
+    return {"game_dir": game_dir, "data_dir": data_dir, "incoming": incoming, "log": log_path,
+            "launch_sh": os.path.join(anchor, "launch.sh"),
+            "deployment_json": os.path.join(anchor, "deployment.json")}
+
+
+def _venture_launch_sh(*, runtime_dir, game_dir, data_dir, log_path, package, foveation="off",
+                       dynamic_level="high", fixed_level="medium", log_level=2):
+    modes = ("off", "fixed", "dynamic")
+    levels = ("low", "medium", "high")
+    if foveation not in modes:
+        raise AgentError(f"VENTURE_FOVEATION must be one of {modes}, got {foveation!r}")
+    if dynamic_level not in levels or fixed_level not in levels:
+        raise AgentError(f"foveation level must be one of {levels}")
+    if not (0 <= int(log_level) <= 4):
+        raise AgentError("VENTURE_LOG_LEVEL must be 0..4")
+    runtime_binary = os.path.join(runtime_dir, "usr/venture/venture-runtime")
+    lines = [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "",
+        f"RUNTIME_DIR={shlex.quote(runtime_dir)}",
+        f"RUNTIME_BINARY={shlex.quote(runtime_binary)}",
+        f"GAME_DIR={shlex.quote(game_dir)}",
+        f"DATA_DIR={shlex.quote(data_dir)}",
+        f"LOG_FILE={shlex.quote(log_path)}",
+        f"PACKAGE={shlex.quote(package)}",
+        "",
+        'if [ ! -x "$RUNTIME_BINARY" ]; then',
+        '  echo "venture-runtime is missing or not executable: $RUNTIME_BINARY" >&2',
+        "  exit 1",
+        "fi",
+        'mkdir -p -- "$DATA_DIR" "$(dirname -- "$LOG_FILE")"',
+        "",
+        'export VENTURE_DATA_DIR="$DATA_DIR"',
+        f"export VENTURE_LOG_LEVEL={shlex.quote(str(int(log_level)))}",
+        f"export VENTURE_FOVEATION={shlex.quote(foveation)}",
+        f"export VENTURE_FOVEATION_FIXED_LEVEL={shlex.quote(fixed_level)}",
+        f"export VENTURE_FOVEATION_DYNAMIC_LEVEL={shlex.quote(dynamic_level)}",
+        "export DISABLE_VULKAN_FDM_INJECTION_LAYER=1",
+        "",
+        'exec "$RUNTIME_BINARY" \\',
+        '  --game "$GAME_DIR" \\',
+        '  --package "$PACKAGE" \\',
+        '  --log "$LOG_FILE" \\',
+        "  --account local \\",
+        "  --no-leaderboard-writes",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _venture_validate_plan(plan, package, incoming):
+    if not isinstance(plan, dict) or plan.get("package") != package:
+        raise AgentError("Venture plan package does not match")
+    files = plan.get("files")
+    if not isinstance(files, list) or not files:
+        raise AgentError("Venture plan has no files")
+    parsed = []
+    seen = set()
+    has_apk = False
+    for entry in files:
+        if not isinstance(entry, dict):
+            raise AgentError("invalid Venture plan file entry")
+        name = entry.get("name")
+        kind = entry.get("kind")
+        size = entry.get("size")
+        sha = entry.get("sha256", "")
+        if not isinstance(name, str) or not name or "/" in name or "\\" in name or name in (".", "..") \
+                or name in ("plan.json", "plan.json.tmp") or name.endswith(".part"):
+            raise AgentError(f"unsafe Venture plan filename: {name!r}")
+        if name.lower() in seen:
+            raise AgentError(f"duplicate Venture plan filename: {name}")
+        seen.add(name.lower())
+        if kind not in ("apk", "obb", "asset"):
+            raise AgentError(f"unsupported Venture plan kind: {kind!r}")
+        if kind == "obb" and not name.endswith(".obb"):
+            raise AgentError(f"Venture obb must end in .obb: {name}")
+        if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+            raise AgentError(f"invalid Venture file size for {name}")
+        if sha and (not isinstance(sha, str) or len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha)):
+            raise AgentError(f"invalid Venture file hash for {name}")
+        src = os.path.join(incoming, name)
+        if not os.path.isfile(src):
+            raise AgentError(f"uploaded Venture file missing: {name}")
+        if os.path.getsize(src) != size:
+            raise AgentError(f"uploaded Venture file size mismatch: {name}")
+        if sha and sha256_file(src) != sha:
+            raise AgentError(f"uploaded Venture file checksum mismatch: {name}")
+        if kind == "apk" and name.endswith(".apk"):
+            has_apk = True
+        parsed.append({"name": name, "kind": kind, "size": size, "sha256": sha})
+    if not has_apk:
+        raise AgentError("Venture plan has no APK")
+    return parsed
+
+
+def cmd_venture_runtime_prepare(args):
+    os.makedirs(VENTURE_ROOT, exist_ok=True)
+    incoming = os.path.join(VENTURE_ROOT, "incoming-runtime")
+    os.makedirs(incoming, exist_ok=True)
+    return {"version": VENTURE_RUNTIME_VERSION, "runtime_dir": VENTURE_RUNTIME_DIR,
+            "incoming": incoming, "layout_files": list(VENTURE_LAYOUT_FILES),
+            **_venture_runtime_status()}
+
+
+def cmd_venture_runtime_install(args):
+    incoming = os.path.join(VENTURE_ROOT, "incoming-runtime")
+    appimage = args.get("appimage_path") or os.path.join(incoming, "Venture-0.3.1-linux-aarch64.AppImage")
+    if not os.path.isfile(appimage):
+        raise AgentError(f"AppImage not found: {appimage}")
+    expected = (args.get("sha256") or "").lower()
+    actual = sha256_file(appimage)
+    if expected and actual != expected:
+        raise AgentError(f"AppImage SHA-256 mismatch: expected {expected}, got {actual}")
+    version = args.get("version") or VENTURE_RUNTIME_VERSION
+    runtime_dir = args.get("runtime_dir") or os.path.join(VENTURE_ROOT, "runtime", version)
+    parent = os.path.dirname(runtime_dir)
+    os.makedirs(parent, exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix=".install-", dir=parent)
+    try:
+        os.chmod(appimage, 0o755)
+        proc = subprocess.run([appimage, "--appimage-extract"], cwd=tmp, capture_output=True, text=True,
+                              errors="replace", timeout=600)
+        if proc.returncode:
+            raise AgentError(f"AppImage extraction failed: {proc.stderr[-300:]}")
+        root = os.path.join(tmp, "squashfs-root")
+        if not os.path.isdir(root):
+            raise AgentError("AppImage extraction produced no squashfs-root")
+        if os.path.exists(runtime_dir):
+            if args.get("replace") is False:
+                raise AgentError("Venture runtime already installed")
+            remove_tree(runtime_dir)
+        shutil.move(root, runtime_dir)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        if args.get("delete_uploaded"):
+            try:
+                os.remove(appimage)
+            except OSError:
+                pass
+    binary = os.path.join(runtime_dir, "usr/venture/venture-runtime")
+    if not os.path.isfile(binary):
+        raise AgentError("extracted runtime lacks usr/venture/venture-runtime")
+    os.chmod(binary, 0o755)
+    custom = args.get("runtime_binary_path")
+    if custom:
+        if not os.path.isfile(custom):
+            raise AgentError(f"runtime binary not found: {custom}")
+        custom_sha = (args.get("runtime_binary_sha256") or "").lower()
+        if custom_sha and sha256_file(custom) != custom_sha:
+            raise AgentError("uploaded runtime binary checksum mismatch")
+        shutil.copy2(custom, binary)
+        os.chmod(binary, 0o755)
+        if args.get("delete_runtime_binary"):
+            try:
+                os.remove(custom)
+            except OSError:
+                pass
+    missing = [rel for rel in VENTURE_LAYOUT_FILES if not os.path.exists(os.path.join(runtime_dir, rel))]
+    record = {
+        "schema": "frameport-venture-runtime/1",
+        "version": version,
+        "sha256": actual,
+        "source_path": appimage if not args.get("delete_uploaded") else None,
+        "runtime_dir": runtime_dir,
+        "binary": binary,
+        "binary_sha256": sha256_file(binary),
+        "missing_layout_files": missing,
+        "installed_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    with open(os.path.join(runtime_dir, "runtime-install.json"), "w") as f:
+        json.dump(record, f, indent=2)
+        f.write("\n")
+    return {"ok": not missing, **record}
+
+
+def cmd_venture_runtime_status(args):
+    out = _venture_runtime_status(args.get("runtime_dir"))
+    expected = (args.get("expected_binary_sha256") or "").lower()
+    if expected:
+        out["expected_binary_sha256"] = expected
+        out["binary_matches"] = out.get("binary_sha256") == expected
+    if args.get("host_check"):
+        out["host_check"] = cmd_venture_host_check({"runtime_binary": out["binary"]})
+    return out
+
+
+def cmd_venture_host_check(args):
+    binary = args.get("runtime_binary") or VENTURE_RUNTIME_BINARY
+    if not os.path.isfile(binary):
+        raise AgentError(f"Venture runtime binary not found: {binary}")
+    proc = run([binary, "--host-check"], timeout=180)
+    return {"ok": proc.returncode == 0, "runtime_binary": binary, "exit_code": proc.returncode,
+            "stdout": proc.stdout, "stderr": proc.stderr}
+
+
+def cmd_venture_prepare(args):
+    pkg = check_pkg(args["package"])
+    title = args.get("title") or pkg
+    dep = deployment(pkg)
+    if dep and not is_venture_dep(dep):
+        raise AgentError(f"{pkg} is installed with Lepton; uninstall it before switching to Venture")
+    base, free = new_base(args, pkg, dep)
+    anchor = os.path.join(ANCHORS, pkg)
+    if dep and pcvr_pids(base):
+        raise AgentError(f"{title} is running on the Frame. Close it first.")
+    version_code = str(args["version_code"])
+    if not re.fullmatch(r"\d{1,30}", version_code):
+        raise AgentError(f"invalid Venture versionCode: {version_code!r}")
+    paths = _venture_paths(base, pkg, version_code, anchor)
+    os.makedirs(paths["incoming"], exist_ok=True)
+    os.makedirs(paths["data_dir"], exist_ok=True)
+    os.makedirs(anchor, exist_ok=True)
+    appid = dep["appid"] if dep else shortcut_appid(f'"{anchor}/launch.sh"', title)
+    runtime = _venture_runtime_status()
+    return {"package": pkg, "title": title, "base": base, "anchor": anchor, "appid": appid,
+            "incoming": paths["incoming"], "game_dir": paths["game_dir"], "data_dir": paths["data_dir"],
+            "log": paths["log"], "launch_sh": paths["launch_sh"],
+            "deployment_json": paths["deployment_json"],
+            "runtime_dir": VENTURE_RUNTIME_DIR, "runtime_binary": VENTURE_RUNTIME_BINARY,
+            "runtime_installed": runtime["installed"], "runtime": runtime,
+            "installed": bool(dep), "free_bytes": free}
+
+
+def cmd_venture_finalize(args):
+    pkg = check_pkg(args["package"])
+    title = args["title"]
+    version_code = str(args["version_code"])
+    version = str(args.get("version") or "")
+    plan = args.get("plan")
+    prep = cmd_venture_prepare({"package": pkg, "title": title, "version_code": version_code,
+                                "dest": args.get("dest")})
+    base, anchor, incoming = prep["base"], prep["anchor"], prep["incoming"]
+    runtime_dir = args.get("runtime_dir") or VENTURE_RUNTIME_DIR
+    runtime_binary = os.path.join(runtime_dir, "usr/venture/venture-runtime")
+    runtime_status = _venture_runtime_status(runtime_dir)
+    if not runtime_status["installed"]:
+        raise AgentError("Venture runtime is not installed or incomplete")
+    actual_runtime_sha = runtime_status.get("binary_sha256", "")
+    expected_runtime_sha = (args.get("runtime_binary_sha256") or "").lower()
+    if expected_runtime_sha and actual_runtime_sha != expected_runtime_sha:
+        raise AgentError("Venture runtime binary checksum mismatch")
+    entries = _venture_validate_plan(plan, pkg, incoming)
+    game_dir = prep["game_dir"]
+    if os.path.isdir(game_dir):
+        remove_tree(game_dir)
+    os.makedirs(game_dir, exist_ok=True)
+    for entry in entries:
+        src = os.path.join(incoming, entry["name"])
+        dst = os.path.join(game_dir, entry["name"])
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        os.replace(src, dst)
+    plan_path = os.path.join(game_dir, "plan.json")
+    with open(plan_path, "w") as f:
+        json.dump(plan, f, indent=2)
+        f.write("\n")
+    foveation = args.get("foveation") or "off"
+    dynamic_level = args.get("dynamic_level") or "high"
+    fixed_level = args.get("fixed_level") or "medium"
+    log_level = int(args.get("log_level", 2))
+    script = _venture_launch_sh(runtime_dir=runtime_dir, game_dir=game_dir, data_dir=prep["data_dir"],
+                                log_path=prep["log"], package=pkg, foveation=foveation,
+                                dynamic_level=dynamic_level, fixed_level=fixed_level, log_level=log_level)
+    launch_path = prep["launch_sh"]
+    with open(launch_path + ".tmp", "w") as f:
+        f.write(script)
+    os.chmod(launch_path + ".tmp", 0o755)
+    os.replace(launch_path + ".tmp", launch_path)
+    previous = deployment(pkg) or {}
+    apk_entry = next(entry for entry in entries if entry["kind"] == "apk")
+    content = [{k: entry[k] for k in ("name", "kind", "size", "sha256")}
+               for entry in entries if entry["kind"] != "apk"]
+    dep = {
+        **previous,
+        "package": pkg,
+        "title": title,
+        "kind": "quest",
+        "runtime": {"backend": "venture", "version": VENTURE_RUNTIME_VERSION, "dir": runtime_dir,
+                    "binary": runtime_binary, "binary_sha256": actual_runtime_sha},
+        "appid": prep["appid"],
+        "version": version,
+        "version_code": version_code,
+        "base": base,
+        "game_dir": game_dir,
+        "data_dir": prep["data_dir"],
+        "log": prep["log"],
+        "launch": launch_path,
+        "apk": apk_entry["name"],
+        "sha256": apk_entry["sha256"],
+        "apk_size": apk_entry["size"],
+        "plan_sha256": sha256_file(plan_path),
+        "content": content,
+        "foveation": {"mode": foveation, "owner": "venture", "host_fdm_injection": False},
+        "account": {"mode": "local", "leaderboard_writes": False},
+        "log_level": log_level,
+        "launcher": {"env": {}},
+        "files": {},
+        "installed_by": "frameport",
+        "agent_version": AGENT_VERSION,
+        "time": time.time(),
+    }
+    if args.get("tags") is not None:
+        dep["tags"] = args["tags"]
+    if args.get("recipe") is not None:
+        dep["recipe"] = args["recipe"]
+    write_deployment(pkg, dep)
+    remove_tree(incoming)
+    art_in = os.path.join(base, "incoming-artwork")
+    if args.get("consume_artwork") and os.path.isdir(art_in):
+        remove_tree(os.path.join(anchor, "artwork"))
+        shutil.move(art_in, os.path.join(anchor, "artwork"))
+    return {"ok": True, "base": base, "appid": prep["appid"], "game_dir": game_dir,
+            "deployment": deployment_summary(dep)}
+
+
+def cmd_venture_configure(args):
+    pkg = check_pkg(args["package"])
+    dep = deployment(pkg)
+    if not dep or not is_venture_dep(dep):
+        raise AgentError(f"{pkg} is not an installed Venture game")
+    if pcvr_pids(dep["base"]):
+        raise AgentError("the game is running")
+    title = args.get("title") or dep.get("title") or pkg
+    foveation = args.get("foveation") or (dep.get("foveation") or {}).get("mode", "off")
+    dynamic_level = args.get("dynamic_level", "high")
+    fixed_level = args.get("fixed_level", "medium")
+    log_level = int(args.get("log_level", dep.get("log_level", 2)))
+    runtime_dir = dep.get("runtime", {}).get("dir") or VENTURE_RUNTIME_DIR
+    script = _venture_launch_sh(runtime_dir=runtime_dir, game_dir=dep["game_dir"], data_dir=dep["data_dir"],
+                                log_path=dep["log"], package=pkg, foveation=foveation,
+                                dynamic_level=dynamic_level, fixed_level=fixed_level, log_level=log_level)
+    launch_path = os.path.join(ANCHORS, pkg, "launch.sh")
+    with open(launch_path + ".tmp", "w") as f:
+        f.write(script)
+    os.chmod(launch_path + ".tmp", 0o755)
+    os.replace(launch_path + ".tmp", launch_path)
+    dep.update({"title": title, "foveation": {"mode": foveation, "owner": "venture",
+                                              "host_fdm_injection": False},
+                "log_level": log_level, "agent_version": AGENT_VERSION, "time": time.time()})
+    if args.get("tags") is not None:
+        dep["tags"] = args["tags"]
+    if args.get("recipe") is not None:
+        dep["recipe"] = args["recipe"]
+    write_deployment(pkg, dep)
+    return {"ok": True, "deployment": deployment_summary(dep)}
+
+
+def cmd_venture_session_log(args):
+    pkg = check_pkg(args["package"])
+    dep = deployment(pkg)
+    if not dep or not is_venture_dep(dep):
+        raise AgentError(f"{pkg} is not an installed Venture game")
+    log = dep.get("log") or os.path.join(dep["base"], "launch.log")
+    if not os.path.isfile(log):
+        return {"log": None, "log_size": 0, "cut": False}
+    max_bytes = int(args.get("max_bytes", 4 << 20))
+    size = os.path.getsize(log)
+    with open(log, "rb") as f:
+        if size > max_bytes:
+            f.seek(size - max_bytes)
+        text = f.read().decode("utf-8", "replace")
+    out = os.path.join(dep["base"], "session.log")
+    with open(out, "w") as f:
+        f.write(text)
+    return {"log": out, "log_size": os.path.getsize(out), "cut": size > max_bytes}
 
 
 COMMANDS = {n[4:]: f for n, f in globals().items() if n.startswith("cmd_")}
