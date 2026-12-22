@@ -153,13 +153,15 @@ def update_cmd(check: bool = typer.Option(False, "--check", help="only say wheth
     typer.echo(f"Updated to FramePort {up.version}.")
 
 
-def _target(frame: Optional[str], password: Optional[str] = None, to: str = "frame"):
+def _target(frame: Optional[str], password: Optional[str] = None, to: str = "frame", runtime: str = "lepton"):
     if to == "pc":
         from .targets.pc_revive import PcReviveTarget
 
         return PcReviveTarget()
     if to != "frame":
         raise typer.BadParameter("--to must be 'frame' or 'pc'")
+    if runtime not in ("lepton", "venture"):
+        raise typer.BadParameter("--runtime must be 'lepton' or 'venture'")
     from .frame.connection import parse_target, saved_targets
     from .targets.frame_lepton import FrameLeptonTarget
 
@@ -170,6 +172,10 @@ def _target(frame: Optional[str], password: Optional[str] = None, to: str = "fra
         if not saved:
             raise typer.BadParameter("no Frame given and none remembered; use --frame steamos@<host>")
         t = saved[0]
+    if runtime == "venture":
+        from .targets.frame_venture import FrameVentureTarget
+
+        return FrameVentureTarget(t, password).connect()
     return FrameLeptonTarget(t, password).connect()
 
 
@@ -621,13 +627,14 @@ def install(package: Optional[str] = typer.Argument(None), all_: bool = typer.Op
             force: bool = typer.Option(False, help="rebuild and reinstall even if the Frame is already current"),
             no_library: bool = typer.Option(False, help="don't add to the Steam library now"),
             to: str = typer.Option("frame", help="frame, or pc (PC VR games only: install on this PC)"),
+            runtime: str = typer.Option("lepton", help="runtime backend on the Frame: lepton (default) or venture"),
             apk: Optional[Path] = typer.Option(None, help="install this APK instead of the last build (one game; "
                                                           "for example a test build signed with the game's key)"),
             dest: Optional[str] = typer.Option(None, help="drive for new installs: 'internal' or a drive's path from "
                                                           "'frameport frame drives' (default: the app's setting); "
                                                           "installed games stay where they are")):
     """Install games on the Frame (or PC VR games on this PC) and add them to the Steam library."""
-    target = _target(frame, password, to)
+    target = _target(frame, password, to, runtime)
     if dest is not None and hasattr(target, "dest"):
         target.dest = "" if dest == "internal" else dest
     pkgs = _pkgs(package, all_)
@@ -1098,6 +1105,24 @@ def frame_restart_steam(frame: Optional[str] = typer.Option(None, help=FRAME_HEL
 def frame_info(frame: Optional[str] = typer.Option(None, help=FRAME_HELP)):
     """The Frame's SteamOS build, runtimes, storage and installed games (JSON)."""
     typer.echo(json.dumps(_target(frame).describe(), indent=1, default=str))
+
+
+@frame_app.command("venture-runtime")
+def frame_venture_runtime(action: str = typer.Argument("status", help="status, install, or host-check"),
+                          frame: Optional[str] = typer.Option(None, help=FRAME_HELP)):
+    """Manage the pinned Venture runtime on the Frame (status, install, host-check)."""
+    from .install import installer
+
+    target = _target(frame, runtime="venture")
+    if action == "status":
+        out = target.frame.agent("venture_runtime_status")
+    elif action == "install":
+        out = installer.ensure_venture_runtime(target.frame, printing_reporter(False))
+    elif action == "host-check":
+        out = target.frame.agent("venture_host_check", timeout=240)
+    else:
+        raise typer.BadParameter("action must be status, install, or host-check")
+    typer.echo(json.dumps(out, indent=1, default=str))
 
 
 @frame_app.command("trust-key")

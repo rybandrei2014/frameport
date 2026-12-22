@@ -1611,6 +1611,25 @@ def install_game(package: str, target: Target, reporter: Reporter, apk_only: boo
         return install_linux(package, target, reporter, add_to_library)
     if is_rift(entry):
         return install_rift(package, target, reporter, add_to_library)
+    if getattr(target, "runtime", "") == "venture":
+        title = steam_title(entry)
+        source_apk = Path(apk) if apk else Path(entry["apk"])
+        if not source_apk.is_file():
+            raise RuntimeError(f"source APK not found: {source_apk}")
+        data_dir = Path(entry["data_dir"]) if entry.get("data_dir") else None
+        recipe = library.recipe_from_dict(entry["recipe"])
+        reporter.stage("Install Venture")
+        result = target.install(package, title, source_apk, data_dir, recipe, reporter, apk_only,
+                                data_files=entry.get("data_files"))
+        if add_to_library:
+            target.add_to_library([package], reporter)
+        result["launch_test_required"] = True
+        result["shortcut_required"] = True
+        result["stage_seconds"] = reporter.stage_timings()
+        library.update_game(package, lambda game: game.pop("steam_art_stale", None))
+        _record_install(package, target.label, {"apk": str(source_apk), "result": result, "time": time.time(),
+                                                "runtime": "venture"})
+        return result
     from .game_update import plan_update
 
     test_build = apk is not None

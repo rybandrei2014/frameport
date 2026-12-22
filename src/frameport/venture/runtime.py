@@ -1,4 +1,4 @@
-"""Pinned Venture runtime artifacts and Frame paths."""
+﻿"""Pinned Venture runtime artifacts and Frame paths."""
 from __future__ import annotations
 
 import hashlib
@@ -161,6 +161,19 @@ def verify_runtime_layout(runtime_dir: Path | str = FRAME_VENTURE_RUNTIME_DIR) -
 
 def appimage_cache_path() -> Path:
     return user_data_dir() / "venture" / "cache" / RUNTIME_APPIMAGE_NAME
+
+
+def local_provider_binary() -> Path | None:
+    """Optional local-provider runtime binary (required for --account local)."""
+    env = os.environ.get("FRAMEPORT_VENTURE_RUNTIME_BINARY")
+    candidates = [Path(env)] if env else []
+    candidates.append(user_data_dir() / "venture" / "runtime-binary" / "venture-local-provider-runtime-aarch64")
+    repo_artifact = Path(__file__).resolve().parents[3] / "phase0-artifacts" / "venture-local-provider-runtime-aarch64"
+    candidates.append(repo_artifact)
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def fetch_appimage(

@@ -20,6 +20,7 @@ from .runtime import (
     RuntimePaths,
     fetch_appimage,
     frame_paths,
+    local_provider_binary,
     runtime_binary_sha256,
     verify_runtime_layout,
 )
@@ -42,6 +43,7 @@ __all__ = [
     "fetch_appimage",
     "frame_paths",
     "inspect_apk",
+    "local_provider_binary",
     "render_launch_sh",
     "runtime_binary_sha256",
     "validate_plan",

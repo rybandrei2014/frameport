@@ -13740,7 +13740,7 @@ def _venture_launch_sh(*, runtime_dir, game_dir, data_dir, log_path, package, fo
     return "\n".join(lines)
 
 
-def _venture_validate_plan(plan, package, incoming):
+def _venture_validate_plan(plan, package, incoming, game_dir=None, preserve_data=False):
     if not isinstance(plan, dict) or plan.get("package") != package:
         raise AgentError("Venture plan package does not match")
     files = plan.get("files")
@@ -13771,15 +13771,17 @@ def _venture_validate_plan(plan, package, incoming):
         if sha and (not isinstance(sha, str) or len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha)):
             raise AgentError(f"invalid Venture file hash for {name}")
         src = os.path.join(incoming, name)
-        if not os.path.isfile(src):
+        uploaded = os.path.isfile(src)
+        target = src if uploaded else (os.path.join(game_dir, name) if preserve_data and game_dir else src)
+        if not os.path.isfile(target):
             raise AgentError(f"uploaded Venture file missing: {name}")
-        if os.path.getsize(src) != size:
+        if os.path.getsize(target) != size:
             raise AgentError(f"uploaded Venture file size mismatch: {name}")
-        if sha and sha256_file(src) != sha:
+        if sha and sha256_file(target) != sha:
             raise AgentError(f"uploaded Venture file checksum mismatch: {name}")
         if kind == "apk" and name.endswith(".apk"):
             has_apk = True
-        parsed.append({"name": name, "kind": kind, "size": size, "sha256": sha})
+        parsed.append({"name": name, "kind": kind, "size": size, "sha256": sha, "uploaded": uploaded})
     if not has_apk:
         raise AgentError("Venture plan has no APK")
     return parsed
@@ -13931,12 +13933,15 @@ def cmd_venture_finalize(args):
     expected_runtime_sha = (args.get("runtime_binary_sha256") or "").lower()
     if expected_runtime_sha and actual_runtime_sha != expected_runtime_sha:
         raise AgentError("Venture runtime binary checksum mismatch")
-    entries = _venture_validate_plan(plan, pkg, incoming)
     game_dir = prep["game_dir"]
-    if os.path.isdir(game_dir):
+    preserve_data = bool(args.get("preserve_data"))
+    entries = _venture_validate_plan(plan, pkg, incoming, game_dir, preserve_data)
+    if os.path.isdir(game_dir) and not preserve_data:
         remove_tree(game_dir)
     os.makedirs(game_dir, exist_ok=True)
     for entry in entries:
+        if not entry["uploaded"]:
+            continue
         src = os.path.join(incoming, entry["name"])
         dst = os.path.join(game_dir, entry["name"])
         os.makedirs(os.path.dirname(dst), exist_ok=True)

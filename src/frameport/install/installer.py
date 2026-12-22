@@ -1,4 +1,4 @@
-"""Install a built game on a Steam Frame over SSH (via the FramePort agent)."""
+﻿"""Install a built game on a Steam Frame over SSH (via the FramePort agent)."""
 from __future__ import annotations
 
 import contextlib
@@ -167,7 +167,7 @@ class Speed:
         self.total, self.window, self.clock, self.samples = total, window, clock, []
 
     def text(self, done: int) -> str:
-        """"42.1 MB/s · ~3 min left", or "" until there is a second of samples."""
+        """"42.1 MB/s В· ~3 min left", or "" until there is a second of samples."""
         now = self.clock()
         self.samples.append((now, done))
         while len(self.samples) > 2 and now - self.samples[1][0] >= self.window:
@@ -179,7 +179,7 @@ class Speed:
         left = max(self.total - done, 0) / rate
         eta = f"{left / 3600:.0f} h {left % 3600 / 60:02.0f} min" if left >= 3600 else (
             f"{left / 60:.0f} min" if left >= 90 else f"{left:.0f} s")
-        return f"{rate / 1e6:.1f} MB/s · ~{eta} left"
+        return f"{rate / 1e6:.1f} MB/s В· ~{eta} left"
 
 
 def install(frame: Frame, plan: InstallPlan, reporter: Reporter) -> dict:
@@ -191,7 +191,7 @@ def install(frame: Frame, plan: InstallPlan, reporter: Reporter) -> dict:
     prep = frame.agent("prepare", package=plan.package, title=plan.title, dest=plan.dest,
                        apk_sha256=apk_sha, apk_size=plan.apk.stat().st_size)
     if not prep.get("lepton"):
-        raise RuntimeError("Lepton is not installed on the Frame (Setup → Install Lepton)")
+        raise RuntimeError("Lepton is not installed on the Frame (Setup в†’ Install Lepton)")
     incoming = prep["incoming"]
     local = {} if plan.apk_only else local_data_manifest(plan.data_dir, plan.data_files)
     # expansion files with a download's copy suffix or another case go to the Frame under the name the game looks for
@@ -268,6 +268,124 @@ def install(frame: Frame, plan: InstallPlan, reporter: Reporter) -> dict:
     log_controller_models(result.get("controller_models"), reporter)
     log_config_sync(result.get("config_sync"), reporter)
     sync_room_scanner(frame, ctx.adapter_settings, reporter)
+    return result
+
+
+def _venture_foveation_args(entry: dict | None) -> dict:
+    from ..patches.settings import foveation_preference
+
+    pref = foveation_preference(entry or {})
+    mode = {"tracked": "dynamic", "fixed": "fixed", "off": "off"}.get(pref.get("mode"), "dynamic")
+    level = {"lo": "low", "med": "medium", "hi": "high"}.get(pref.get("level"), "high")
+    return {"foveation": mode, "dynamic_level": level, "fixed_level": level}
+
+
+def ensure_venture_runtime(frame: Frame, reporter: Reporter) -> dict:
+    from ..venture import (
+        RUNTIME_APPIMAGE_SHA256,
+        RUNTIME_VERSION,
+        fetch_appimage,
+        local_provider_binary,
+    )
+
+    status = frame.agent("venture_runtime_status")
+    local = local_provider_binary()
+    expected = sha256(local) if local else ""
+    if status.get("installed") and (not local or status.get("binary_sha256") == expected):
+        reporter.check("Venture runtime", True, f"{status.get('version')} at {status.get('runtime_dir')}")
+        return status
+    reporter.stage("Install Venture runtime")
+    reporter.log("downloading and verifying the pinned Venture AppImage")
+    appimage = fetch_appimage()
+    prep = frame.agent("venture_runtime_prepare")
+    incoming = prep["incoming"]
+    remote_appimage = posixpath.join(incoming, appimage.name)
+    frame.put(appimage, remote_appimage, resume=False)
+    args = {
+        "appimage_path": remote_appimage,
+        "sha256": RUNTIME_APPIMAGE_SHA256,
+        "version": RUNTIME_VERSION,
+        "replace": True,
+        "delete_uploaded": True,
+    }
+    if local:
+        remote_binary = posixpath.join(incoming, local.name)
+        frame.put(local, remote_binary, resume=False)
+        args.update(runtime_binary_path=remote_binary, runtime_binary_sha256=expected, delete_runtime_binary=True)
+    else:
+        reporter.log("no local-provider runtime binary configured; installing the upstream runtime")
+    result = frame.agent("venture_runtime_install", timeout=900, **args)
+    if not result.get("ok"):
+        missing = ", ".join(result.get("missing_layout_files") or [])
+        raise RuntimeError("Venture runtime installed incompletely: " + missing)
+    reporter.check("Venture runtime", True, f"{result.get('version')} ({result.get('binary_sha256')})")
+    return frame.agent("venture_runtime_status", expected_binary_sha256=expected) if expected else result
+
+
+def install_venture(frame: Frame, plan: InstallPlan, reporter: Reporter) -> dict:
+    from ..core import library
+    from ..venture import build_plan, validate_plan
+
+    entry = library.game(plan.package)
+    reporter.stage("Prepare Venture")
+    runtime = ensure_venture_runtime(frame, reporter)
+    runtime_sha = runtime.get("binary_sha256", "")
+    existing_content = []
+    if plan.apk_only:
+        installed = frame.agent("list_installed", package=plan.package, details=True).get("games") or []
+        if installed:
+            existing_content = installed[0].get("content") or []
+        content_paths = []
+    else:
+        manifest = local_data_manifest(plan.data_dir, plan.data_files) if plan.data_dir else {}
+        content_paths = [Path(plan.data_dir) / rel for rel in manifest] if plan.data_dir else []
+    plan_dict, info, content_manifest = build_plan(plan.apk, content_paths, expect_package=plan.package)
+    if existing_content:
+        names = {f["name"].lower() for f in plan_dict["files"]}
+        for item in existing_content:
+            if item.get("name") and item["name"].lower() not in names:
+                plan_dict["files"].append({
+                    "id": "", "name": item["name"], "size": item["size"],
+                    "kind": item.get("kind", "asset"), "required": True, "sha256": item.get("sha256", ""),
+                })
+                names.add(item["name"].lower())
+        validate_plan(plan_dict)
+    prep = frame.agent("venture_prepare", package=plan.package, title=plan.title,
+                       version_code=info.version_code, dest=plan.dest)
+    incoming = prep["incoming"]
+    items = [(plan.apk, "game.apk", plan.apk.stat().st_size)]
+    items += [(path, path.name, path.stat().st_size) for path in content_paths]
+    need = sum(size for _, _, size in items)
+    if need > prep["free_bytes"] - (1 << 30):
+        raise RuntimeError(f"not enough space on the Frame: need {need / 2**30:.1f} GiB + 1 GiB headroom, "
+                           f"have {prep['free_bytes'] / 2**30:.1f} GiB")
+    with transfer_link(frame, reporter, need) as xfer:
+        reporter.stage(f"Upload game ({len(items)} files, {need / 2**30:.1f} GiB)")
+        upload_files(xfer, items, incoming, reporter, max(need, 1))
+    artwork_manifest = None
+    if not prep.get("installed") or (entry or {}).get("steam_art_stale"):
+        artwork.fetch(plan.package, plan.apk)
+        artwork_manifest = upload_steam_art(frame, plan.package, prep["base"], reporter)
+    foveation = _venture_foveation_args(entry)
+    args = {
+        "package": plan.package,
+        "title": plan.title,
+        "version_code": info.version_code,
+        "version": info.version_name,
+        "plan": plan_dict,
+        "foveation": foveation["foveation"],
+        "dynamic_level": foveation["dynamic_level"],
+        "fixed_level": foveation["fixed_level"],
+        "runtime_binary_sha256": runtime_sha,
+        "tags": _tags(plan.package),
+        "recipe": _recipe_record(deployment_recipe(plan.recipe), (entry or {}).get("source_id")),
+        "preserve_data": plan.apk_only,
+        "consume_artwork": artwork_manifest is not None,
+        "dest": plan.dest,
+    }
+    reporter.stage("Finalize install")
+    result = frame.agent("venture_finalize", timeout=900, **args)
+    reporter.log(f"installed at {result['base']} (Steam shortcut id {result['appid']})")
     return result
 
 
@@ -470,7 +588,7 @@ def install_pcvr(frame: Frame, plan: PcvrPlan, reporter: Reporter) -> dict:
     if to_send:
         already = sum(sum(m.values()) for m in manifests.values()) - need
         reporter.stage(f"Upload game ({len(to_send)} files, {need / 2**30:.1f} GiB)"
-                       + (f" — resuming, {already / 2**30:.1f} GiB already there" if already > 0 else ""))
+                       + (f" вЂ” resuming, {already / 2**30:.1f} GiB already there" if already > 0 else ""))
         with transfer_link(frame, reporter, need) as xfer:
             upload_files(xfer, [(sources[t] / rel, f"{t}/{rel}", manifests[t][rel]) for t, rel in to_send],
                          prep["incoming"], reporter, total, 0)
@@ -626,7 +744,7 @@ def ensure_proton(frame: Frame, reporter: Reporter, tool: str | None = None, tim
             reporter.progress(dl["done"] / dl["total"], f"downloading {name} {dl['done'] / 2**20:.0f}/"
                                                          f"{dl['total'] / 2**20:.0f} MiB")
         elif dl != last:
-            reporter.log("waiting for Steam to start the download…")
+            reporter.log("waiting for Steam to start the downloadвЂ¦")
         last = dl
     raise RuntimeError(f"{name} didn't finish installing on the Frame in time; check Steam's downloads on the Frame")
 
@@ -905,7 +1023,7 @@ def upload_files(frame: Frame, items: list[tuple[Path, str, int]], remote_root: 
             def progress(done, rel):
                 nonlocal last
                 last = max(last, done)
-                show(last, f"{len(batch)} files · {rel}")
+                show(last, f"{len(batch)} files В· {rel}")
             uploaded = False
             if use_native_tar:
                 from ..frame import native_upload
@@ -944,7 +1062,7 @@ def _tags(package: str) -> list[str]:
 
 
 def is_flat_windows(package: str) -> bool:
-    """A Windows game without VR (added with "Add one game folder…"): Proton runs it as a window, no VR setup."""
+    """A Windows game without VR (added with "Add one game folderвЂ¦"): Proton runs it as a window, no VR setup."""
     from ..core import library
 
     g = library.game(package) or {}
@@ -977,7 +1095,7 @@ def art_manifest(package: str, art: dict) -> dict[str, str]:
 
 
 def upload_steam_art(frame: Frame, package: str, base: str, reporter: Reporter) -> dict[str, str]:
-    """The complete Steam art set (portrait, wide, hero, logo, icon — composed where the store has no such shape)."""
+    """The complete Steam art set (portrait, wide, hero, logo, icon вЂ” composed where the store has no such shape)."""
     from ..artwork.steam import steam_set_for
 
     reporter.stage("Artwork for the Steam library")
@@ -1112,7 +1230,7 @@ def add_to_steam(frame: Frame, packages: list[str], reporter: Reporter, wait: fl
         if status.get("state") == "waiting":  # Steam restarts later: after the game, or back in Gaming Mode
             reporter.check("Steam library", None,
                            "added after FramePort on the Frame closes (Steam has to restart for it); to add it "
-                           "now: Settings → Installing → Restart Steam now"
+                           "now: Settings в†’ Installing в†’ Restart Steam now"
                            if status.get("reason") == "frameport" else
                            "added when you're back in Gaming Mode (Steam has to restart for it)"
                            if status.get("reason") == "desktop" else
