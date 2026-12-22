@@ -9399,7 +9399,17 @@ def rebase_launcher(dep, anchor, new):
         text = f.read()
     kind = dep.get("kind", "quest")
     launcher = dep.get("launcher")
-    if kind == "quest":
+    if is_venture_dep(dep):
+        runtime_dir = (dep.get("runtime") or {}).get("dir") or VENTURE_RUNTIME_DIR
+        paths = _venture_paths(new, pkg, dep.get("version_code") or "", anchor)
+        foveation = (dep.get("foveation") or {}).get("mode", "off")
+        text = _venture_launch_sh(
+            runtime_dir=runtime_dir, game_dir=paths["game_dir"], data_dir=paths["data_dir"],
+            log_path=paths["log"], package=pkg, foveation=foveation,
+            dynamic_level=dep.get("dynamic_level", "high"),
+            fixed_level=dep.get("fixed_level", "medium"),
+            log_level=int(dep.get("log_level", 2)), plays_log=os.path.join(anchor, "plays.log"))
+    elif kind == "quest":
         text, n = set_app_dir(text, new, pkg)
         if not n:
             raise AgentError("launch.sh has no app_dir line; reinstall the game once, then move it")
@@ -9467,7 +9477,7 @@ def same_device(a, b):
 
 
 def game_is_running(dep):
-    if dep.get("kind") in ("pcvr", "linux"):
+    if is_venture_dep(dep) or dep.get("kind") in ("pcvr", "linux"):
         return bool(pcvr_pids(dep["base"]))
     return container_running(dep["appid"])
 
@@ -9614,6 +9624,9 @@ def _move(job, status):
     try:
         with open(dep_path) as f:
             raw = json.load(f)
+        if is_venture_dep(raw):
+            paths = _venture_paths(new, pkg, raw.get("version_code") or "", anchor)
+            raw.update(game_dir=paths["game_dir"], data_dir=paths["data_dir"], log=paths["log"])
         raw.update(base=new, moved={"from": old, "time": time.time()})
         _write_json(dep_path, raw)
     except Exception:
@@ -13683,6 +13696,15 @@ def _venture_runtime_status(runtime_dir=None):
             out["record"] = json.load(open(record_path))
         except (OSError, ValueError):
             pass
+    previous_dir = runtime_dir + ".previous"
+    out["previous_dir"] = previous_dir
+    out["can_rollback"] = os.path.isdir(previous_dir)
+    previous_record = os.path.join(previous_dir, "runtime-install.json")
+    if os.path.isfile(previous_record):
+        try:
+            out["previous_record"] = json.load(open(previous_record))
+        except (OSError, ValueError):
+            pass
     return out
 
 
@@ -13830,7 +13852,13 @@ def cmd_venture_runtime_install(args):
         if os.path.exists(runtime_dir):
             if args.get("replace") is False:
                 raise AgentError("Venture runtime already installed")
-            remove_tree(runtime_dir)
+            if args.get("keep_previous", True):
+                previous_dir = runtime_dir + ".previous"
+                if os.path.exists(previous_dir):
+                    remove_tree(previous_dir)
+                shutil.move(runtime_dir, previous_dir)
+            else:
+                remove_tree(runtime_dir)
         shutil.move(root, runtime_dir)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -13872,7 +13900,9 @@ def cmd_venture_runtime_install(args):
     with open(os.path.join(runtime_dir, "runtime-install.json"), "w") as f:
         json.dump(record, f, indent=2)
         f.write("\n")
-    return {"ok": not missing, **record}
+    previous_dir = runtime_dir + ".previous"
+    return {"ok": not missing, **record, "previous_dir": previous_dir,
+            "can_rollback": os.path.isdir(previous_dir)}
 
 
 def cmd_venture_runtime_status(args):
@@ -13883,6 +13913,29 @@ def cmd_venture_runtime_status(args):
         out["binary_matches"] = out.get("binary_sha256") == expected
     if args.get("host_check"):
         out["host_check"] = cmd_venture_host_check({"runtime_binary": out["binary"]})
+    return out
+
+
+def cmd_venture_runtime_rollback(args):
+    runtime_dir = args.get("runtime_dir") or VENTURE_RUNTIME_DIR
+    previous_dir = runtime_dir + ".previous"
+    if not os.path.isdir(previous_dir):
+        raise AgentError("no previous Venture runtime to roll back to")
+    swap_dir = runtime_dir + ".swap"
+    if os.path.exists(swap_dir):
+        remove_tree(swap_dir)
+    try:
+        if os.path.exists(runtime_dir):
+            shutil.move(runtime_dir, swap_dir)
+        shutil.move(previous_dir, runtime_dir)
+        if os.path.exists(swap_dir):
+            shutil.move(swap_dir, previous_dir)
+    except Exception:
+        if not os.path.exists(runtime_dir) and os.path.exists(swap_dir):
+            shutil.move(swap_dir, runtime_dir)
+        raise
+    out = _venture_runtime_status(runtime_dir)
+    out["rolled_back"] = True
     return out
 
 
@@ -13996,6 +14049,8 @@ def cmd_venture_finalize(args):
         "plan_sha256": sha256_file(plan_path),
         "content": content,
         "foveation": {"mode": foveation, "owner": "venture", "host_fdm_injection": False},
+        "dynamic_level": dynamic_level,
+        "fixed_level": fixed_level,
         "account": {"mode": "local", "leaderboard_writes": False},
         "log_level": log_level,
         "launcher": {"env": {}},
@@ -14027,8 +14082,8 @@ def cmd_venture_configure(args):
         raise AgentError("the game is running")
     title = args.get("title") or dep.get("title") or pkg
     foveation = args.get("foveation") or (dep.get("foveation") or {}).get("mode", "off")
-    dynamic_level = args.get("dynamic_level", "high")
-    fixed_level = args.get("fixed_level", "medium")
+    dynamic_level = args.get("dynamic_level", dep.get("dynamic_level", "high"))
+    fixed_level = args.get("fixed_level", dep.get("fixed_level", "medium"))
     log_level = int(args.get("log_level", dep.get("log_level", 2)))
     runtime_dir = dep.get("runtime", {}).get("dir") or VENTURE_RUNTIME_DIR
     script = _venture_launch_sh(runtime_dir=runtime_dir, game_dir=dep["game_dir"], data_dir=dep["data_dir"],
@@ -14041,7 +14096,8 @@ def cmd_venture_configure(args):
     os.chmod(launch_path + ".tmp", 0o755)
     os.replace(launch_path + ".tmp", launch_path)
     dep.update({"title": title, "foveation": {"mode": foveation, "owner": "venture",
-                                              "host_fdm_injection": False},
+                                             "host_fdm_injection": False},
+                "dynamic_level": dynamic_level, "fixed_level": fixed_level,
                 "log_level": log_level, "agent_version": AGENT_VERSION, "time": time.time()})
     if args.get("tags") is not None:
         dep["tags"] = args["tags"]

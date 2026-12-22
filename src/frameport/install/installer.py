@@ -278,7 +278,7 @@ def _venture_foveation_args(entry: dict | None) -> dict:
     return foveation_args(foveation_preference(entry or {}))
 
 
-def ensure_venture_runtime(frame: Frame, reporter: Reporter) -> dict:
+def ensure_venture_runtime(frame: Frame, reporter: Reporter, *, force: bool = False) -> dict:
     from ..venture import (
         RUNTIME_APPIMAGE_SHA256,
         RUNTIME_VERSION,
@@ -289,7 +289,7 @@ def ensure_venture_runtime(frame: Frame, reporter: Reporter) -> dict:
     status = frame.agent("venture_runtime_status")
     local = local_provider_binary()
     expected = sha256(local) if local else ""
-    if status.get("installed") and (not local or status.get("binary_sha256") == expected):
+    if not force and status.get("installed") and (not local or status.get("binary_sha256") == expected):
         reporter.check("Venture runtime", True, f"{status.get('version')} at {status.get('runtime_dir')}")
         return status
     reporter.stage("Install Venture runtime")
@@ -304,6 +304,7 @@ def ensure_venture_runtime(frame: Frame, reporter: Reporter) -> dict:
         "sha256": RUNTIME_APPIMAGE_SHA256,
         "version": RUNTIME_VERSION,
         "replace": True,
+        "keep_previous": True,
         "delete_uploaded": True,
     }
     if local:

@@ -48,6 +48,7 @@ class CatalogEntry:
     # device.config_sync: settings file (relative to files/) -> {setting: w | h | expression of the eye-buffer size}
     config_sync: dict = field(default_factory=dict)
     lepton_env: dict = field(default_factory=dict)
+    venture: dict = field(default_factory=dict)  # optional Venture compatibility metadata
     shared_folder: dict = field(default_factory=dict)  # device.shared_folder: {game, folder}
     foveation: str = ""  # device.foveation: tracked / fixed / off
     foveation_radius: float = 0.0  # zero preserves the runtime default
@@ -89,6 +90,19 @@ class CatalogEntry:
                 continue
             out[k] = v
         return out
+
+
+def venture_compatibility(entry: CatalogEntry | dict | None) -> dict:
+    """Optional Venture compatibility metadata for a catalog entry."""
+    if entry is None:
+        return {}
+    data = entry.to_dict() if isinstance(entry, CatalogEntry) else entry
+    meta = data.get("venture") if isinstance(data, dict) else None
+    return dict(meta) if isinstance(meta, dict) else {}
+
+
+def venture_compatible(entry: CatalogEntry | dict | None) -> bool:
+    return venture_compatibility(entry).get("status") == "works"
 
 
 def user_catalog_dir() -> Path:

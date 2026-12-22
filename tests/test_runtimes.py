@@ -2,6 +2,7 @@
 from frameport import pipeline, runtimes
 from frameport.core import library
 from frameport.core.events import Reporter
+from frameport.recommend import catalog
 from frameport.validate.triage import triage
 
 
@@ -95,3 +96,16 @@ def test_switch_runtime_reinstalls_with_kept_data(monkeypatch):
     out = pipeline.switch_runtime("com.x.game", "lepton", Target(), Reporter(), switch=True)
     assert out["switched"] and out["install"] == {"ok": True}
     assert calls == [("uninstall", "com.x.game", True), ("install", "com.x.game", "lepton")]
+
+
+def test_catalog_venture_compatibility_metadata():
+    entry = catalog.CatalogEntry.from_dict(
+        {"package": "com.x.game", "title": "X", "venture": {"status": "works"}}, "bundled")
+    assert catalog.venture_compatible(entry)
+    assert catalog.venture_compatibility(entry)["status"] == "works"
+    assert not catalog.venture_compatible({"venture": {"status": "issues"}})
+    assert not catalog.venture_compatible({})
+    h3vr2 = catalog.maintained_entry("com.rustltd.h3vr2")
+    assert h3vr2 is not None and catalog.venture_compatible(h3vr2)
+    meta = catalog.venture_compatibility(h3vr2)
+    assert meta["tested_version"] == "20261210B" and meta["foveation"] == "dynamic"

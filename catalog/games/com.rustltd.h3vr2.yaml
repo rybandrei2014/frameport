@@ -11,6 +11,14 @@ details: Reported working with this set on game versions 20261029D to 20261130D 
   no other report or diagnostics log shows that, so the scale stays at the default. Extra OVRPort patches (space
   warp / controller offset off) and Unity MSAA off are not needed (GitHub 645).
 tested_version: 20261130D
+venture:
+  status: works
+  tested_version: 20261210B
+  runtime: 0.3.1-local-provider
+  foveation: dynamic
+  account: local
+  notes: Phase 0 headset run on the Frame with the pinned local-provider runtime; local account and no leaderboard
+    writes. Requires the local-provider runtime binary for account local.
 engine: Unity
 xr: OpenXR
 frame:

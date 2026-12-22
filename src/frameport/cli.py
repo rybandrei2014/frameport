@@ -1175,9 +1175,10 @@ def frame_info(frame: Optional[str] = typer.Option(None, help=FRAME_HELP)):
 
 
 @frame_app.command("venture-runtime")
-def frame_venture_runtime(action: str = typer.Argument("status", help="status, install, or host-check"),
-                          frame: Optional[str] = typer.Option(None, help=FRAME_HELP)):
-    """Manage the pinned Venture runtime on the Frame (status, install, host-check)."""
+def frame_venture_runtime(
+        action: str = typer.Argument("status", help="status, install, update, rollback, or host-check"),
+        frame: Optional[str] = typer.Option(None, help=FRAME_HELP)):
+    """Manage the pinned Venture runtime on the Frame (status, install, update, rollback, host-check)."""
     from .install import installer
 
     target = _target(frame, runtime="venture")
@@ -1185,10 +1186,14 @@ def frame_venture_runtime(action: str = typer.Argument("status", help="status, i
         out = target.frame.agent("venture_runtime_status")
     elif action == "install":
         out = installer.ensure_venture_runtime(target.frame, printing_reporter(False))
+    elif action == "update":
+        out = installer.ensure_venture_runtime(target.frame, printing_reporter(False), force=True)
+    elif action == "rollback":
+        out = target.frame.agent("venture_runtime_rollback")
     elif action == "host-check":
         out = target.frame.agent("venture_host_check", timeout=240)
     else:
-        raise typer.BadParameter("action must be status, install, or host-check")
+        raise typer.BadParameter("action must be status, install, update, rollback, or host-check")
     typer.echo(json.dumps(out, indent=1, default=str))
 
 
