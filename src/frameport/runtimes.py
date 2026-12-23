@@ -48,6 +48,28 @@ def deployment_runtime(deployment: dict[str, Any] | None) -> str:
     return "venture" if runtime == "venture" else "lepton"
 
 
+def catalog_venture_info(entry: dict[str, Any] | str | None) -> dict[str, Any]:
+    """Venture compatibility metadata for a library entry or package id."""
+    from .recommend import catalog
+
+    if isinstance(entry, str):
+        meta = catalog.venture_compatibility(catalog.maintained_entry(entry))
+    elif isinstance(entry, dict):
+        if isinstance(entry.get("venture"), dict):
+            meta = catalog.venture_compatibility(entry)
+        elif entry.get("package"):
+            meta = catalog.venture_compatibility(catalog.maintained_entry(entry["package"]))
+        else:
+            meta = {}
+    else:
+        meta = {}
+    return meta
+
+
+def venture_compatible(entry: dict[str, Any] | str | None) -> bool:
+    return catalog_venture_info(entry).get("status") == "works"
+
+
 def foveation_args(preference: dict[str, Any] | None) -> dict[str, str]:
     """Map the shared per-game foveation preference to Venture env settings."""
     pref = preference or {}

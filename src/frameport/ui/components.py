@@ -178,6 +178,10 @@ def install_state(game: dict, frame_info: dict | None) -> str | None:
     # still installed (GitHub #90)
     if not dep or (dep.get("apk_present") is False and not dep.get("drive_missing")):
         return "missing"
+    from ..game_update import is_venture_deployment, plan_update
+
+    if is_venture_deployment(dep):
+        return "outdated" if plan_update(game, dep).changed else "installed"
     if source_replaced(game, dep):
         return "outdated"  # a newer version of the Linux app / PC VR game was added since this install (GitHub #161)
     b = game.get("build") or {}

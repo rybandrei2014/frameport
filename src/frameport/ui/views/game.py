@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import flet as ft
 
-from ... import pipeline
+from ... import pipeline, runtimes
 from ...analysis.detect import android_version, too_new_android
 from ...artwork import thumbs
 from ...core import library
@@ -98,6 +98,15 @@ class GameView:
             chips.append(C.install_badge(st))
         if self.rift and pkg in app.pc_installs():
             chips.append(C.install_badge("on_pc"))
+        venture = runtimes.catalog_venture_info(g)
+        if venture.get("status") == "works":
+            tip = tr("Tested with Venture") + (
+                tr(" build {version}").format(version=venture["tested_version"])
+                if venture.get("tested_version") else "")
+            if venture.get("notes"):
+                tip += ". " + venture["notes"]
+            chips.append(C.pill(tr("Venture compatible"), T.OK, ft.Icons.AUTO_AWESOME_ROUNDED,
+                                tooltip=C.tip(tip)))
         actions = self.actions()
         self._wash = ft.Container(left=0, right=0, top=0, bottom=0, border_radius=T.RADIUS)  # cover tint (_tint)
         self._hero = ft.Container(

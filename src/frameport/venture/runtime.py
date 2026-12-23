@@ -1,4 +1,4 @@
-﻿"""Pinned Venture runtime artifacts and Frame paths."""
+"""Pinned Venture runtime artifacts and Frame paths."""
 from __future__ import annotations
 
 import hashlib

@@ -101,6 +101,11 @@ class UpdatePlan:
         return self.rebuild or self.apk or self.data
 
 
+def is_venture_deployment(deployment: dict | None) -> bool:
+    runtime = (deployment or {}).get("runtime")
+    return (isinstance(runtime, dict) and runtime.get("backend") == "venture") or runtime == "venture"
+
+
 def plan_update(game: dict, deployment: dict | None, *, apk_only: bool = False,
                 data_manifest: dict | None = None, data_newer: bool = False) -> UpdatePlan:
     """Unknown legacy identities use the full path once. Catalog metadata never affects these identities.
@@ -110,6 +115,16 @@ def plan_update(game: dict, deployment: dict | None, *, apk_only: bool = False,
     package = game.get("package", "")
     dep = deployment or {}
     missing = not dep or dep.get("apk_present") is False
+    if is_venture_deployment(dep):
+        missing = not dep or (dep.get("apk_present") is False and not dep.get("drive_missing"))
+        source_sha = game.get("source_sha256")
+        apk = missing or (bool(source_sha) and dep.get("sha256") != source_sha)
+        artwork = missing or bool(game.get("steam_art_stale"))
+        shortcut = missing or bool(game.get("steam_name_stale")) or artwork
+        reasons = tuple(name for name, needed in (("APK differs", apk), ("Artwork differs", artwork),
+                                                   ("Steam entry differs", shortcut)) if needed)
+        return UpdatePlan(rebuild=False, apk=apk, data=False, configure=False, artwork=artwork,
+                          shortcut=shortcut, reasons=reasons)
     current = apk_recipe_fingerprint(recipe, package, build.get("superseded"))
     rebuild = not build.get("ok", True) or not build.get("apk_recipe_fp") or build["apk_recipe_fp"] != current
     if build.get("source_version") != (game.get("analysis") or {}).get("version"):

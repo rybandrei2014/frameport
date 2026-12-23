@@ -1,4 +1,4 @@
-﻿"""Install a built game on a Steam Frame over SSH (via the FramePort agent)."""
+"""Install a built game on a Steam Frame over SSH (via the FramePort agent)."""
 from __future__ import annotations
 
 import contextlib

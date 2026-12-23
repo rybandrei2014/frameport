@@ -1,4 +1,6 @@
 """Runtime choice, foveation mapping, switching, and Venture triage filters."""
+import json
+
 from frameport import pipeline, runtimes
 from frameport.core import library
 from frameport.core.events import Reporter
@@ -109,3 +111,83 @@ def test_catalog_venture_compatibility_metadata():
     assert h3vr2 is not None and catalog.venture_compatible(h3vr2)
     meta = catalog.venture_compatibility(h3vr2)
     assert meta["tested_version"] == "20261210B" and meta["foveation"] == "dynamic"
+
+
+def test_runtime_catalog_helpers_use_library_or_package():
+    assert runtimes.catalog_venture_info("com.rustltd.h3vr2")["status"] == "works"
+    assert runtimes.catalog_venture_info({"package": "com.rustltd.h3vr2"})["status"] == "works"
+    assert runtimes.catalog_venture_info({"package": "com.x", "venture": {"status": "works"}})["status"] == "works"
+    assert runtimes.venture_compatible("com.rustltd.h3vr2")
+    assert not runtimes.venture_compatible("com.x.unknown")
+
+
+def test_install_options_offer_venture_for_compatible_games(monkeypatch):
+    from types import SimpleNamespace
+
+    from frameport.ui.app import FramePortApp
+
+    app = object.__new__(FramePortApp)
+    app.frame_state = "connected"
+    app.frame_info = {"installed": []}
+    app.jobs = SimpleNamespace(busy_with=lambda pkg: None)
+    compatible = {"package": "com.rustltd.h3vr2", "title": "H3VR2", "kind": "quest",
+                  "recipe": {"status": "works"}}
+    assert [o[0] for o in app.install_options(compatible)] == ["Install on Frame", "Install with Venture"]
+    unknown = {"package": "com.x.unknown", "title": "X", "kind": "quest", "recipe": {"status": "works"}}
+    assert [o[0] for o in app.install_options(unknown)] == ["Install on Frame"]
+
+
+def test_target_for_resolves_runtime_choice(monkeypatch):
+    from frameport.ui.app import FramePortApp
+
+    app = object.__new__(FramePortApp)
+    app.frame_state = "connected"
+    app.frame_info = {"installed": []}
+    app.target = object()
+    app._pc_cache = None
+    sentinel = object()
+    calls = []
+
+    def fake_target_for_runtime(target, runtime):
+        calls.append((target, runtime))
+        return sentinel
+
+    monkeypatch.setattr(pipeline, "target_for_runtime", fake_target_for_runtime)
+    monkeypatch.setattr(library, "game", lambda pkg: {"package": pkg, "runtime": "venture"})
+    assert app._target_for("frame", "com.x") is sentinel
+    assert calls == [(app.target, "venture")]
+    monkeypatch.setattr(library, "game", lambda pkg: {"package": pkg, "runtime": "auto"})
+    assert app._target_for("frame", "com.x") is sentinel
+    assert calls[-1] == (app.target, "lepton")
+
+
+def test_venture_update_metadata_uses_source_apk_not_lepton_build():
+    from frameport import game_update
+    from frameport.ui import components as C
+
+    dep = {"package": "com.x", "runtime": {"backend": "venture"}, "sha256": "source-a", "apk_present": True}
+    game = {"package": "com.x", "source_sha256": "source-a", "recipe": {},
+            "build": {"sha256": "lepton-build", "apk_recipe_fp": "lepton-fp"}}
+    plan = game_update.plan_update(game, dep)
+    assert not plan.changed and not plan.rebuild
+    assert C.install_state(game, {"installed": [dep]}) == "installed"
+    game["source_sha256"] = "source-b"
+    plan = game_update.plan_update(game, dep)
+    assert plan.apk and plan.changed and not plan.rebuild
+    assert C.install_state(game, {"installed": [dep]}) == "outdated"
+
+
+def test_cli_compatible_lists_tested_profiles(monkeypatch):
+    from typer.testing import CliRunner
+
+    from frameport import cli
+
+    monkeypatch.setattr(cli.library, "games", lambda: [
+        {"package": "com.rustltd.h3vr2", "title": "H3VR2", "runtime": "auto"},
+        {"package": "com.x.unknown", "title": "X", "runtime": "auto"},
+    ])
+    res = CliRunner().invoke(cli.app, ["compatible", "--json"])
+    assert res.exit_code == 0, res.output
+    rows = json.loads(res.output)
+    assert [r["package"] for r in rows] == ["com.rustltd.h3vr2"]
+    assert rows[0]["tested_version"] == "20261210B" and rows[0]["runtime"] == "lepton"

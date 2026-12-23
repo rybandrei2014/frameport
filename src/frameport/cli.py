@@ -654,6 +654,12 @@ def install(package: Optional[str] = typer.Argument(None), all_: bool = typer.Op
             if dest is not None and hasattr(targets[resolved], "dest"):
                 targets[resolved].dest = "" if dest == "internal" else dest
         target = targets[resolved]
+        if to == "frame" and runtime_choice == "auto":
+            dep = target.deployment(pkg)
+            resolved_dep = runtimes.resolve_runtime(entry, runtime_choice, dep)
+            if resolved_dep != resolved:
+                target = pipeline.target_for_runtime(target, resolved_dep)
+                targets.setdefault(resolved_dep, target)
         if to == "frame" and runtime_choice in ("lepton", "venture"):
             library.update_game(pkg, lambda game: game.update(runtime=runtime_choice))
         if not apk_only and pipeline.missing_obb(entry):
@@ -672,13 +678,20 @@ def test(package: Optional[str] = typer.Argument(None), all_: bool = typer.Optio
          seconds: int = typer.Option(45, help="how long the game runs before it's stopped"),
          to: str = typer.Option("frame", help="frame, or pc (PC VR games installed on this PC)")):
     """Headless launch test on the Frame (or this PC) and log triage."""
+    from . import runtimes
+
     target = _target(frame, to=to)
     installed = {g["package"] for g in target.installed()}
     for pkg in _pkgs(package, all_):
         if pkg not in installed:
             typer.echo(f"{pkg}: not installed on {target.label}", err=True)
             continue
-        s = pipeline.test_game(pkg, target, printing_reporter(False), seconds)
+        selected = target
+        if to == "frame":
+            dep = target.deployment(pkg)
+            selected = pipeline.target_for_runtime(target, runtimes.resolve_runtime(
+                library.game(pkg) or {}, "auto", dep))
+        s = pipeline.test_game(pkg, selected, printing_reporter(False), seconds)
         typer.echo(f"{pkg}: {s['state']} ({s['verdict']}) furthest: {s['milestone']}"
                    + (f"; suggestions: {', '.join(s['suggestions'])}" if s["suggestions"] else ""))
 
@@ -689,9 +702,14 @@ def session(package: str = typer.Argument(..., help="the game (package or part o
             apply: bool = typer.Option(False, "--apply", help="apply the suggested fixes (FrameBridge settings are "
                                        "written on the Frame at once; other patches need `frameport install`)")):
     """Triage the game's last play session on the Frame: crashes, frame rate, focus dips, and what to try."""
+    from . import runtimes
+
     target = _target(frame)
     for pkg in _pkgs(package, False):
-        s = pipeline.triage_session(pkg, target)
+        dep = target.deployment(pkg)
+        selected = pipeline.target_for_runtime(target, runtimes.resolve_runtime(
+            library.game(pkg) or {}, "auto", dep))
+        s = pipeline.triage_session(pkg, selected)
         if not s:
             typer.echo(f"{pkg}: no play session on the Frame yet")
             continue
@@ -710,7 +728,7 @@ def session(package: str = typer.Argument(..., help="the game (package or part o
                 typer.echo(f"  suggestions: {', '.join(sugg)} (--apply to apply them)")
             continue
         installed = pkg in {g["package"] for g in target.installed()}
-        if pipeline.apply_suggestions_live(pkg, sugg, target if installed else None):
+        if pipeline.apply_suggestions_live(pkg, sugg, selected if installed else None):
             typer.echo(f"  applied on the Frame: {', '.join(sugg)} (used from the game's next start)")
         else:
             typer.echo(f"  added to the recipe: {', '.join(sugg)}; rebuild and install with: frameport install {pkg}")
@@ -759,6 +777,38 @@ def runtime(package: str = typer.Argument(..., help="the game (package or part o
         typer.echo(json.dumps(out, indent=1, default=str))
 
 
+@app.command("compatible")
+def compatible(as_json: bool = typer.Option(False, "--json", help=JSON_HELP)):
+    """List library games with a tested Venture catalog profile."""
+    from . import runtimes
+
+    rows = []
+    for g in library.games():
+        meta = runtimes.catalog_venture_info(g)
+        if meta.get("status") != "works":
+            continue
+        rows.append({
+            "package": g["package"],
+            "title": g.get("title") or g["package"],
+            "choice": runtimes.entry_choice(g),
+            "runtime": runtimes.resolve_runtime(g),
+            "tested_version": meta.get("tested_version") or "",
+            "runtime_profile": meta.get("runtime") or "",
+            "foveation": meta.get("foveation") or "",
+            "account": meta.get("account") or "",
+        })
+    if as_json:
+        typer.echo(json.dumps(rows, indent=1))
+        return
+    if not rows:
+        typer.echo("No library games with a tested Venture catalog profile.")
+        return
+    for r in rows:
+        typer.echo(f"{r['package']:40} {r['title'][:30]:30} choice={r['choice']} runtime={r['runtime']} "
+                   f"tested={r['tested_version']} profile={r['runtime_profile']} "
+                   f"foveation={r['foveation']} account={r['account']}")
+
+
 @app.command()
 def foveation(package: str = typer.Argument(..., help="the game (package or part of its title)"),
               mode: str = typer.Argument(..., help="tracked (Venture: dynamic), fixed, or off"),
@@ -784,6 +834,8 @@ def foveation(package: str = typer.Argument(..., help="the game (package or part
     target = _target(frame, runtime=resolved)
     dep = target.deployment(pkg)
     if dep:
+        resolved = runtimes.resolve_runtime(library.game(pkg), "auto", dep)
+        target = pipeline.target_for_runtime(target, resolved)
         out = target.set_settings(pkg, {}, foveation=pref)
         out["applied"] = True
     else:

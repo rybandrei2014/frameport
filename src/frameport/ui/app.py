@@ -19,7 +19,7 @@ from pathlib import Path
 
 import flet as ft
 
-from .. import deeplink, pipeline
+from .. import deeplink, pipeline, runtimes
 from ..core import applog, library
 from ..errors import explain
 from ..frame import monitor as M
@@ -1069,6 +1069,14 @@ class FramePortApp:
             if connected else (tr("Connect your Frame"), ft.Icons.LINK_ROUNDED, lambda e: self.go("frame"), False,
                                tr("Connect your Steam Frame first."))
         if g.get("kind") != "rift":
+            if connected and st == "missing" and runtimes.venture_compatible(g) and \
+                    runtimes.resolve_runtime(g, "auto", self._deployment_for(pkg)) != "venture":
+                meta = runtimes.catalog_venture_info(g)
+                tip = tr("Install with the experimental Venture runtime.") + \
+                    (tr(" Tested build: {version}.").format(version=meta["tested_version"])
+                     if meta.get("tested_version") else "")
+                return [frame_opt, (tr("Install with Venture"), ft.Icons.AUTO_AWESOME_ROUNDED,
+                                    lambda e: self.install(pkg, "frame", runtime="venture"), False, tip)]
             return [frame_opt]
         from ..core import winhost
 
@@ -1108,7 +1116,7 @@ class FramePortApp:
 
         def work():
             try:
-                res = self._target_for(to).launch(pkg) or {}
+                res = self._target_for(to, pkg).launch(pkg) or {}
             except Exception as exc:
                 started.pop((pkg, to), None)  # a failed start can be retried right away
                 if not isinstance(exc, AgentFailed) or to != "frame" or NOT_IN_LIBRARY not in str(exc):
@@ -1149,7 +1157,7 @@ class FramePortApp:
 
     def _add_then_play(self, pkg: str, title: str) -> None:
         def run(job: Job):  # (jobs get the Job, not a reporter: this raised TypeError in 0.6.3)
-            target = self._target_for("frame")
+            target = self._target_for("frame", pkg)
             status = target.add_to_library([pkg], job.reporter)
             if status.get("state") == "waiting":  # Desktop Mode is open (FramePort on the Frame) or a game runs
                 return (tr("{title} joins the Frame's Steam library when you're back in Gaming Mode — start it "
@@ -1268,10 +1276,12 @@ class FramePortApp:
         cands = [] if extra.get("files") else list(extra.get("candidates") or [])
         return cands if len(cands) > 1 else []
 
-    def install(self, pkg: str, to: str = "frame", confirmed: bool = False) -> Job | None:
+    def install(self, pkg: str, to: str = "frame", confirmed: bool = False,
+                runtime: str | None = None) -> Job | None:
         if confirmed:
-            return self._submit_install(pkg, to)
-        self.install_many([pkg], to)
+            return self._submit_install(pkg, to) if runtime is None else \
+                self._submit_install(pkg, to, runtime=runtime)
+        self.install_many([pkg], to, runtime=runtime)
         return None
 
     # ---------------------------------------------------------------- queueing several installs
@@ -1312,7 +1322,7 @@ class FramePortApp:
             self.frame_drives = None
 
     def install_many(self, pkgs: list[str], to: str = "frame", allow_blocked: bool = False,
-                     then: Callable[[], None] | None = None) -> None:
+                     then: Callable[[], None] | None = None, runtime: str | None = None) -> None:
         """Queue installs. Everything that needs a decision is asked first (which program starts each Rift game, one
         at a time; then one dialog per question with a checkbox per game), then all of them run in the background.
         Games marked "Can't run" are skipped unless allow_blocked (the user chose "Install anyway"). `then` runs once
@@ -1476,7 +1486,10 @@ class FramePortApp:
 
         def queue(final: list[str]):
             for p in final:
-                self._submit_install(p, to)
+                if runtime is None:
+                    self._submit_install(p, to)
+                else:
+                    self._submit_install(p, to, runtime=runtime)
             if len(final) > 1:
                 msg = tr("Queued {len} installs — they run one at a time").format(len=len(final))
                 self.toast(msg,
@@ -1592,7 +1605,8 @@ class FramePortApp:
         library.set_setting("ui.installs", {})
         self.refresh_view()
 
-    def _submit_install(self, pkg: str, to: str = "frame", apk_only: bool = False) -> Job | None:
+    def _submit_install(self, pkg: str, to: str = "frame", apk_only: bool = False,
+                        runtime: str | None = None) -> Job | None:
         """apk_only: update only the app and leave the game data on the Frame as it is (discussion #180: OBBs
         changed on the Frame, e.g. mods, would otherwise be replaced by the PC's copies)."""
         if self.jobs.busy_with(pkg):
@@ -1600,6 +1614,10 @@ class FramePortApp:
         g = library.game(pkg)
         if not g:
             return None  # removed from the library meanwhile
+        if runtime is not None and to == "frame":
+            choice = runtimes.normalize_choice(runtime)
+            if choice in ("lepton", "venture"):
+                library.update_game(pkg, lambda game: game.update(runtime=choice))
         rift = g.get("kind") == "rift"
         # An explicit install action on a current game is the existing "Reinstall" action.
         force = to == "frame" and C.install_state(g, getattr(self, "frame_info", None)) == "installed"
@@ -1616,7 +1634,7 @@ class FramePortApp:
                 if not info["ok"]:
                     raise RuntimeError(tr("the game failed its checks (see the list above)"))
             rep.check_cancel()
-            target = self._target_for(to)
+            target = self._target_for(to, pkg)
             result = pipeline.install_game(pkg, target, rep, apk_only=apk_only, force=force)
             self._record(pkg, remove=True)  # installed; the launch test below is a separate question
             if to == "frame":  # the install sent the current artwork to the Frame's Steam library
@@ -1804,7 +1822,7 @@ class FramePortApp:
         title = self._title(pkg)
 
         def run(job: Job):
-            target = self._target_for(to)
+            target = self._target_for(to, pkg)
             if library.game(pkg):
                 summary = pipeline.test_game(pkg, target, job.reporter)
             else:  # installed on the Frame but not in this library
@@ -1818,7 +1836,7 @@ class FramePortApp:
     def update_steam_art(self, pkg: str) -> Job:
         """Send the game's current artwork to its Steam entry on the Frame (Steam restarts once)."""
         def run(job: Job):
-            pipeline.sync_title(pkg, self._target_for("frame"), job.reporter)  # the art, and a new name if any
+            pipeline.sync_title(pkg, self._target_for("frame", pkg), job.reporter)  # the art, and a new name if any
             return tr("{title}: Steam artwork updated on the Frame").format(title=self._title(pkg))
         return self.submit(tr("Update Steam art: {title}").format(title=self._title(pkg)), run, pkg, "art")
 
@@ -1896,7 +1914,7 @@ class FramePortApp:
             label = tr("Internal storage") if dest == drives.INTERNAL else found.get(dest, {}).get("label", dest)
 
             def run(job: Job):
-                self._target_for("frame").move(pkg, dest, job.reporter)
+                self._target_for("frame", pkg).move(pkg, dest, job.reporter)
                 return tr("{title} moved to {label}").format(title=title, label=label)
             self.submit(tr("Move {title} to {label}").format(title=title, label=label), run, pkg, "tool-frame")
 
@@ -1944,8 +1962,8 @@ class FramePortApp:
             if delete_data and delete_data.value and backup_first and backup_first.value:
                 from ..install import saves
 
-                saves.backup(self._target_for(to).frame, pkg, job.reporter)  # fails = nothing deleted
-            self._target_for(to).uninstall(pkg, keep_data=not (delete_data and delete_data.value))
+                saves.backup(self._target_for(to, pkg).frame, pkg, job.reporter)  # fails = nothing deleted
+            self._target_for(to, pkg).uninstall(pkg, keep_data=not (delete_data and delete_data.value))
             self._pc_cache = None
             if delete_local and delete_local.value:
                 done, freed = pipeline.delete_local_files(pkg)
@@ -2058,11 +2076,14 @@ class FramePortApp:
     def sync_title(self, pkg: str, to: str = "frame") -> Job:
         """A job that gives the installed game its library name in Steam (pipeline.sync_title)."""
         def run(job: Job):
-            pipeline.sync_title(pkg, self._target_for(to), job.reporter)
+            pipeline.sync_title(pkg, self._target_for(to, pkg), job.reporter)
             return tr("{title}: name updated in Steam").format(title=self._title(pkg))
         return self.submit(tr("Rename in Steam: {title}").format(title=self._title(pkg)), run, pkg, "art", to=to)
 
-    def _target_for(self, to: str):
+    def _deployment_for(self, pkg: str) -> dict | None:
+        return next((d for d in (self.frame_info or {}).get("installed", []) if d.get("package") == pkg), None)
+
+    def _target_for(self, to: str, pkg: str | None = None):
         if to == "pc":
             from ..targets.pc_revive import PcReviveTarget
 
@@ -2070,6 +2091,9 @@ class FramePortApp:
             return PcReviveTarget()
         if not self.target:
             raise RuntimeError(tr("the Frame isn't connected"))
+        if pkg:
+            runtime = runtimes.resolve_runtime(library.game(pkg) or {}, "auto", self._deployment_for(pkg))
+            return pipeline.target_for_runtime(self.target, runtime)
         return self.target
 
     def reset_recipe(self, pkg: str) -> None:
@@ -2136,7 +2160,9 @@ class FramePortApp:
         if g and g.get("kind") == "rift" and pkg in self.pc_installs() and \
                 C.install_state(g, self.frame_info) not in ("installed", "outdated"):
             return self._target_for("pc")
-        return self.target if self.frame_state == "connected" else None
+        if self.frame_state != "connected" or not self.target:
+            return None
+        return self._target_for("frame", pkg)
 
     def collect_logs(self, pkg: str | None = None, report: str | None = None) -> None:
         """Diagnostics zip (redacted) → shown in the file manager; report (a description, may be "") also opens a
