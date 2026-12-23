@@ -50,6 +50,24 @@ def test_venture_display_mapping():
     assert runtimes.display_env(1.1, 96.0) == {"VENTURE_RESOLUTION": "121%", "VENTURE_FRAME_RATE": "96"}
 
 
+def test_patch_runtime_metadata_is_lepton_default_and_filters_for_venture():
+    from frameport import build
+    from frameport.patches import base
+
+    base.load_all()
+    adapter = base.get("frame.adapter")
+    assert adapter.runtimes == ("lepton",)
+    assert base.for_runtime(adapter) and base.for_runtime(adapter, "lepton")
+    assert not base.for_runtime(adapter, "venture")
+    custom = base.Patch()
+    custom.id, custom.runtimes = "test.neutral", ("lepton", "venture")
+    assert base.for_runtime(custom, "venture")
+    assert [p.id for p in build.apk_patches({"frame.adapter": {}, "device.foveation": {}}, runtime="lepton")] \
+        == ["frame.adapter", "device.foveation"]
+    assert build.apk_patches({"frame.adapter": {}, "device.foveation": {}}, runtime="venture") == []
+    assert adapter.describe()["runtimes"] == ["lepton"]
+
+
 def test_venture_triage_signatures_only_for_venture_runtime():
     log = "FramePort: venture-runtime is missing or not executable: /x\n"
     venture = triage(log, "EXITED", "com.x.game", runtime="venture")

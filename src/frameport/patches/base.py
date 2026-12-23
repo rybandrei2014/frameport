@@ -83,6 +83,8 @@ class Patch:
     a32: bool | None = None
     revision: int = 1  # bump when apply() writes something different: installed builds then show "Update on Frame"
     package_revisions: dict[str, int] = {}  # narrower updates to otherwise shared patches
+    # runtime backends this patch is valid for; Lepton default preserves recipes
+    runtimes: tuple[str, ...] = ("lepton",)
 
     def revision_for(self, package: str = "") -> int:
         return self.package_revisions.get(package, self.revision)
@@ -115,7 +117,7 @@ class Patch:
 
     def describe(self) -> dict:
         return {"id": self.id, "title": self.title, "description": self.description, "category": self.category,
-                "stage": self.stage, "experimental": self.experimental,
+                "stage": self.stage, "experimental": self.experimental, "runtimes": list(self.runtimes),
                 "params": [p.__dict__ for p in self.params], "conflicts": list(self.conflicts)}
 
 
@@ -144,6 +146,11 @@ def for_game(patch: Patch, analysis: Analysis) -> bool:
     """Quest patches only for Quest games, PC VR (Revive) patches only for Rift games."""
     rift = (analysis.extra or {}).get("kind") == "rift"
     return (patch.category == "pcvr") == rift
+
+
+def for_runtime(patch: Patch, runtime: str = "lepton") -> bool:
+    """Whether a patch belongs to a runtime backend. Existing patches default to Lepton-only."""
+    return (runtime or "lepton").lower() in (patch.runtimes or ("lepton",))
 
 
 def works_on_a32(patch: Patch) -> bool:

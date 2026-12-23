@@ -14,7 +14,7 @@ from .catalog import TOGGLED_DEVICE
 FLAT_WINDOWS_PATCHES = ("pcvr.proton_tool", "pcvr.proton_env", "pcvr.proton_log", "pcvr.no_crash_reporter")
 
 
-def suggest(analysis: Analysis, use_catalog: bool = True, pick: str = "") -> Recipe:
+def suggest(analysis: Analysis, use_catalog: bool = True, pick: str = "", runtime: str = "lepton") -> Recipe:
     """`pick` = the package of another game's catalog entry the user chose for this game (recipe picker, GitHub
     #508): that entry's recipe is used as if it were this game's, without the patches that can't apply to this build.
     A pick that is no longer in the catalog (or is this game's own entry) falls back to the normal suggestion."""
@@ -28,6 +28,8 @@ def suggest(analysis: Analysis, use_catalog: bool = True, pick: str = "") -> Rec
     for patch in base.all_patches():
         if not base.for_game(patch, analysis):
             continue  # Quest patches for Quest games, PC VR (Revive) options for Rift games
+        if not base.for_runtime(patch, runtime):
+            continue  # runtime-scoped patch metadata; Lepton remains the default
         if not patch.default_on and not patch.applies(analysis):
             continue  # irrelevant for this game (engine, XR API, graphics API, ...)
         s = patch.detect(analysis)
@@ -119,8 +121,14 @@ def suggest(analysis: Analysis, use_catalog: bool = True, pick: str = "") -> Rec
             recipe.notes = f"No 64-bit ARM code ({', '.join(analysis.abis)}): the Steam Frame can't run it."
         if not rift:
             _static_blockers(analysis, recipe)
+    if runtime != "lepton":
+        for pid in list(recipe.patches):
+            p = base.REGISTRY.get(pid)
+            if p is not None and not base.for_runtime(p, runtime):
+                recipe.patches.pop(pid)
+                recipe.reasons.pop(pid, None)
     if picked is not None:
-        drop_inapplicable(analysis, recipe)
+        drop_inapplicable(analysis, recipe, runtime)
     if not rift and (not entry or analysis.vr_kind == "none"):
         # Saved recipes still need the flat-app build rules: no OVRPort, and APK fixes only when needed (#271).
         _non_quest(analysis, recipe)
@@ -154,13 +162,13 @@ def _picked_header(recipe: Recipe, analysis: Analysis, entry) -> None:
         recipe.status = "unknown"
 
 
-def drop_inapplicable(analysis: Analysis, recipe: Recipe) -> list[str]:
+def drop_inapplicable(analysis: Analysis, recipe: Recipe, runtime: str = "lepton") -> list[str]:
     """Patches of a recipe chosen for another game that can't matter for this one (patch.applies(): another engine,
-    XR or graphics API, a library this build doesn't have): removed. Returns their ids."""
+    XR or graphics API, a library this build doesn't have) or for the selected runtime: removed. Returns their ids."""
     dropped = []
     for pid in list(recipe.patches):
         p = base.REGISTRY.get(pid)
-        if p is None or (not p.default_on and not p.applies(analysis)):
+        if p is None or (not p.default_on and not p.applies(analysis)) or (p and not base.for_runtime(p, runtime)):
             recipe.patches.pop(pid)
             recipe.reasons.pop(pid, None)
             dropped.append(pid)
