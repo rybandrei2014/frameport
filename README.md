@@ -118,6 +118,7 @@ What FramePort adds: [Architecture](docs/ARCHITECTURE.md).
 | [What the setup changes](docs/FRAME_SETUP.md) | Changes on the Frame, firewalls, undoing it |
 | [FAQ](docs/FAQ.md) | Game folders and fixing problems |
 | [Compatibility](docs/COMPATIBILITY.md) · [Tested games](docs/GAMES.md) | What runs, and how well |
+| [Venture runtime](docs/VENTURE.md) | Experimental opt-in runtime for compatible Quest games |
 | [Controller buttons](docs/CONTROLLERS.md) | Quest buttons on the Frame's controllers |
 | [Themes](docs/THEMES.md) | Color themes and making your own |
 | [Install button](docs/INSTALL_BUTTON.md) | An "Install with FramePort" button for your download page |

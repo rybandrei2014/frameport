@@ -38,6 +38,15 @@
   serves `index.json` + `<package>.yaml` instead.
 - **New target**: implement `targets/base.Target`; the pipeline and UI only use that interface.
 
+## Venture runtime (opt-in Quest backend)
+
+`runtimes.py` resolves the per-game choice (`auto`/`lepton`/`venture`); `pipeline.target_for_runtime` switches the Frame
+target to `targets/frame_venture.py`, which stages the original source APK/content into Venture's `plan.json` layout via
+`installer.install_venture` and `agent` `venture_*` commands. `venture/runtime.py` pins the upstream AppImage and bundled
+local-provider runtime; `venture/launch.py` generates the exclusive Venture launcher (foveation, display, local account).
+`recommend/catalog.py` carries evidence-scoped `venture` metadata; `patches/base.py` carries runtime-scoped patch
+metadata (default Lepton). Venture saves use the per-game `venture-data` tree; see `docs/VENTURE.md`.
+
 ## PC VR (Oculus Rift and SteamVR) games
 `sources/rift_dump` finds Windows game folders (one game per folder); `analysis/rift` (own PE reader) ranks the
 programs, detects bitness, engine, the VR APIs (LibOVR, OpenVR, OpenXR), D3D version and Oculus Platform SDK use; ids
