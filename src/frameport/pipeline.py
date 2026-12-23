@@ -2068,9 +2068,12 @@ def apply_suggestions_live(package: str, suggestions: list[str], target: Target 
     recipe = apply_suggestions(package, suggestions)
     if target is None or not adapter_only(suggestions):
         return False
+    from . import runtimes
     from .core.controllers import effective_adapter_settings
     from .patches.settings import SETTINGS
 
+    deployment = target.deployment(package) if hasattr(target, "deployment") else None
+    target = target_for_runtime(target, runtimes.resolve_runtime(library.game(package), "auto", deployment))
     numeric = {key for key, kind, *_ in SETTINGS if kind in ("int", "float")}
     target.set_settings(package, {k: v for k, v in effective_adapter_settings(recipe.patches).items() if k in numeric})
     return True

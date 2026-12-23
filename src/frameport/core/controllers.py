@@ -56,6 +56,8 @@ def _adapter_current(game: dict, installed: dict) -> bool:
 
 def apply_default(target, reporter) -> dict[str, list[str]]:
     """Push only inherited Quest preferences. Read the library and device off the UI thread."""
+    from ..runtimes import deployment_runtime
+
     mode = quest_buttons_default()
     reporter.stage("Apply controller buttons")
     games = {g["package"]: g for g in library.games()}
@@ -66,6 +68,8 @@ def apply_default(target, reporter) -> dict[str, list[str]]:
         game = games.get(package, {})
         if installed.get("kind", "quest") != "quest" or game.get("kind", "quest") != "quest":
             continue
+        if deployment_runtime(installed) == "venture":
+            continue  # controller buttons are not mapped to Venture yet
         analysis = game.get("analysis") or {}
         if (analysis.get("extra") or {}).get("vr_kind", "quest") != "quest":
             continue
@@ -84,6 +88,9 @@ def apply_default(target, reporter) -> dict[str, list[str]]:
 def apply_scale_default(target, reporter) -> list[str]:
     """Push the default render resolution to installed games that follow it (no adapter.scale in their recipe): a
     live setting (settings.conf), used from each game's next start; FrameBridge has read `scale` from the start."""
+    from ..pipeline import target_for_runtime
+    from ..runtimes import deployment_runtime
+
     scale = scale_default()
     reporter.stage("Apply render resolution")
     games = {g["package"]: g for g in library.games()}
@@ -100,7 +107,12 @@ def apply_scale_default(target, reporter) -> list[str]:
         recorded = (installed.get("recipe") or {}).get("patches") or []
         if SCALE in patches or (not game and SCALE in recorded):
             continue
-        target.set_settings(package, {"scale": scale})
+        if deployment_runtime(installed) == "venture":
+            venture = target_for_runtime(target, "venture")
+            venture.set_settings(package, {"scale": scale})
+            reporter.log(f"{package}: Venture resolution scale={scale} (next launch)")
+        else:
+            target.set_settings(package, {"scale": scale})
+            reporter.log(f"{package}: scale={scale} (next launch)")
         applied.append(package)
-        reporter.log(f"{package}: scale={scale} (next launch)")
     return applied
