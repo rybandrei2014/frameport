@@ -8,7 +8,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..core.paths import user_data_dir
+from ..core.paths import artifacts_dir, user_data_dir
 
 RUNTIME_VERSION = "0.3.1"
 RUNTIME_RELEASE_TAG = "v0.3.1"
@@ -18,6 +18,7 @@ RUNTIME_RELEASE_BASE = (
 )
 RUNTIME_APPIMAGE_URL = f"{RUNTIME_RELEASE_BASE}/{RUNTIME_APPIMAGE_NAME}"
 RUNTIME_APPIMAGE_SHA256 = "b12fe53d04bca3efdb2518d5988f33596d06ea1776abe43e04f886f86ef64150"
+LOCAL_PROVIDER_RUNTIME_NAME = "venture-local-provider-runtime-aarch64"
 LOCAL_PROVIDER_RUNTIME_SHA256 = "1f34ff07c888864bd7e3e717fa7f6f2f60bdf095a588da747b49b7ae60a08b6a"
 RUNTIME_LAYOUT_FILES = (
     "usr/venture/venture-runtime",
@@ -164,12 +165,12 @@ def appimage_cache_path() -> Path:
 
 
 def local_provider_binary() -> Path | None:
-    """Optional local-provider runtime binary (required for --account local)."""
+    """The local-provider runtime binary (required for --account local)."""
     env = os.environ.get("FRAMEPORT_VENTURE_RUNTIME_BINARY")
     candidates = [Path(env)] if env else []
-    candidates.append(user_data_dir() / "venture" / "runtime-binary" / "venture-local-provider-runtime-aarch64")
-    repo_artifact = Path(__file__).resolve().parents[3] / "phase0-artifacts" / "venture-local-provider-runtime-aarch64"
-    candidates.append(repo_artifact)
+    candidates.append(user_data_dir() / "venture" / "runtime-binary" / LOCAL_PROVIDER_RUNTIME_NAME)
+    candidates.append(artifacts_dir() / "venture" / LOCAL_PROVIDER_RUNTIME_NAME)
+    candidates.append(Path(__file__).resolve().parents[3] / "phase0-artifacts" / LOCAL_PROVIDER_RUNTIME_NAME)
     for candidate in candidates:
         if candidate.is_file():
             return candidate

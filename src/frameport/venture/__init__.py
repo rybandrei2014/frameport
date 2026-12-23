@@ -14,6 +14,7 @@ from .plan import ApkIdentity, PlanError, build_plan, inspect_apk, validate_plan
 from .runtime import (
     FRAME_VENTURE_ROOT,
     FRAME_VENTURE_RUNTIME_DIR,
+    LOCAL_PROVIDER_RUNTIME_NAME,
     LOCAL_PROVIDER_RUNTIME_SHA256,
     RUNTIME_APPIMAGE_NAME,
     RUNTIME_APPIMAGE_SHA256,
@@ -33,6 +34,7 @@ __all__ = [
     "FOVEATION_MODES",
     "FRAME_VENTURE_ROOT",
     "FRAME_VENTURE_RUNTIME_DIR",
+    "LOCAL_PROVIDER_RUNTIME_NAME",
     "LOCAL_PROVIDER_RUNTIME_SHA256",
     "PlanError",
     "RUNTIME_APPIMAGE_NAME",

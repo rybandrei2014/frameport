@@ -1,4 +1,5 @@
 ﻿"""Production Venture backend helpers (no Frame needed)."""
+import hashlib
 import json
 import zipfile
 from pathlib import Path
@@ -7,6 +8,8 @@ import pytest
 
 from frameport.venture import (
     FOVEATION_MODES,
+    LOCAL_PROVIDER_RUNTIME_NAME,
+    LOCAL_PROVIDER_RUNTIME_SHA256,
     RUNTIME_APPIMAGE_SHA256,
     RUNTIME_VERSION,
     PlanError,
@@ -14,6 +17,7 @@ from frameport.venture import (
     check_launch_script,
     frame_paths,
     inspect_apk,
+    local_provider_binary,
     render_launch_sh,
     validate_display,
     validate_plan,
@@ -97,6 +101,14 @@ def test_launch_script_has_exclusive_venture_foveation_and_local_account():
     with pytest.raises(ValueError):
         validate_display("runtime", "5")
     assert check_launch_script("#!/bin/sh\n--account local")  # missing required tokens
+
+
+def test_bundled_local_provider_runtime_is_available(monkeypatch, tmp_path):
+    monkeypatch.delenv("FRAMEPORT_VENTURE_RUNTIME_BINARY", raising=False)
+    monkeypatch.setenv("FRAMEPORT_HOME", str(tmp_path))
+    path = local_provider_binary()
+    assert path is not None and path.name == LOCAL_PROVIDER_RUNTIME_NAME
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == LOCAL_PROVIDER_RUNTIME_SHA256
 
 
 def test_inspect_apk_reads_manifest_identity_and_markers(tmp_path):

@@ -14,6 +14,8 @@ FramePort is GPL-3.0-only (see `LICENSE`). FramePort includes or downloads the f
 | flet-dropzone / desktop_drop (drag-and-drop) | release bundles | Apache-2.0 / MIT |
 | FFmpeg 7.1.1 hardware HEVC wrapper (LGPL configuration, without GPL/nonfree components) | `artifacts/hevc/libstagefrighthw.so`; source/rebuild instructions in `native/hevc/build.py` and `native/hevc/README.md` | LGPL-2.1-or-later (`artifacts/hevc/COPYING.FFmpeg`); unmodified source: https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz |
 | AOSP Android 11 native media/utility headers | `native/hevc/platform/` | Apache-2.0; copyright/license notices retained in the headers |
+| Venture local-provider runtime (`artifacts/venture/venture-local-provider-runtime-aarch64`; built from Venture `v0.3.1.1` plus `tools/poc/venture-local-provider.patch`; source/build in `tools/poc/`) | `artifacts/venture/` | GPL-3.0-or-later; upstream `LICENSE` and `LICENSES/` are retained in extracted runtime layouts |
+| Venture upstream runtime AppImage (downloaded at run time from `github.com/Villagers654/Venture` release `v0.3.1`; pinned SHA-256 in `src/frameport/venture/runtime.py`) | not redistributed; extracted on the Frame with its `LICENSE` and `LICENSES/` | GPL-3.0-or-later and bundled third-party licenses (FFmpeg/LGPL, Apache-2.0, BSD, MIT, etc.) |
 | Python packages (paramiko, zeroconf, psutil, pyelftools, capstone, UnityPy, PyYAML, requests, typer, pyaxmlparser, Pillow, cryptography, …) | release bundles | their own licenses (see each package's metadata) |
 
 FramePort's own native code (the FrameBridge adapter, GL/Vulkan/OpenXR shims, the Windows helpers) is GPL-3.0-only.

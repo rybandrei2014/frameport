@@ -1,0 +1,23 @@
+{
+  "schema": "frameport-venture-runtime-artifact/1",
+  "name": "venture-local-provider-runtime-aarch64",
+  "size": 33956000,
+  "sha256": "1f34ff07c888864bd7e3e717fa7f6f2f60bdf095a588da747b49b7ae60a08b6a",
+  "format": "ELF 64-bit LSB pie executable, ARM aarch64, stripped",
+  "license": "GPL-3.0-or-later",
+  "source": {
+    "repo": "https://github.com/Villagers654/Venture.git",
+    "base_tag": "v0.3.1.1",
+    "base_commit": "2d7d8aac1833ff48feb306aeea62f18afa328bcd",
+    "patched_commit": "b24efb997f8b0075e44ab2453314638b8384dd9c",
+    "patch": "tools/poc/venture-local-provider.patch",
+    "patch_sha256": "8f443c63ddbaea0cc69a338a0778e60286288dfe2cf679797fceb2caa0667417",
+    "build_script": "tools/poc/build_venture_local_provider.sh"
+  },
+  "upstream_appimage": {
+    "release_tag": "v0.3.1",
+    "name": "Venture-0.3.1-linux-aarch64.AppImage",
+    "sha256": "b12fe53d04bca3efdb2518d5988f33596d06ea1776abe43e04f886f86ef64150"
+  },
+  "notes": "Replaces the extracted AppImage runtime binary for --account local. The extracted runtime keeps Venture's LICENSES/ and LICENSE files."
+}
