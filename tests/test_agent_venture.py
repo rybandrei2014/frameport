@@ -1,8 +1,10 @@
 ﻿"""Frame-side Venture backend commands (stdlib agent, no Frame)."""
 import hashlib
 import importlib.util
+import io
 import json
 import os
+import tarfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -51,7 +53,7 @@ def install_fake_runtime(a, binary_bytes=b"runtime"):
 
 def test_venture_runtime_status_and_prepare(monkeypatch, tmp_path):
     a = load_agent(monkeypatch, tmp_path)
-    assert a.AGENT_VERSION == 133
+    assert a.AGENT_VERSION == 134
     status = a.cmd_venture_runtime_status({})
     assert status["installed"] is False
     assert status["missing"]
@@ -267,6 +269,43 @@ def test_venture_move_rebases_launcher_and_record(monkeypatch, tmp_path):
     assert str(old_base / "venture") not in text
     assert "VENTURE_FOVEATION=dynamic" in text
     assert "VENTURE_FOVEATION_DYNAMIC_LEVEL=high" in text
+
+
+def test_venture_saves_use_venture_data_tree_and_backup_restore(monkeypatch, tmp_path):
+    a = load_agent(monkeypatch, tmp_path)
+    install_fake_runtime(a)
+    prep = _finalize_fake_game(a)
+    pkg = "mr.com.rustltd.h3vr2"
+    save = Path(prep["data_dir"]) / "data/users/local" / pkg / "files/save.dat"
+    save.parent.mkdir(parents=True)
+    save.write_text("progress 1")
+
+    info = a.cmd_saves_info({"package": pkg})
+    assert info["files"] == 1 and info["bytes"] == len("progress 1")
+    files_info = a.cmd_saves_files({"package": pkg, "op": "info"})
+    assert Path(files_info["root"]) == Path(prep["data_dir"]) / "data/users/local" / pkg
+    assert files_info["android"] == f"/data/users/local/{pkg}"
+    monkeypatch.setattr(a, "pcvr_pids", lambda base: [123])
+    assert a.cmd_saves_info({"package": pkg})["running"] is True
+    monkeypatch.setattr(a, "pcvr_pids", lambda base: [])
+
+    out, err = io.BytesIO(), io.StringIO()
+    assert a.saves_backup_session({"package": pkg}, out, err) == 0
+    reply = json.loads(err.getvalue().strip().splitlines()[-1])
+    assert reply["ok"] and reply["result"]["files"] == 1
+    archive = out.getvalue()
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+        manifest = json.loads(tar.extractfile("frameport-saves.json").read())
+    assert manifest["roots"] == ["internal"]
+    assert [f["path"] for f in manifest["files"]] == ["internal/files/save.dat"]
+
+    save.write_text("lost")
+    restored = io.StringIO()
+    assert a.saves_restore_session({"package": pkg}, io.BytesIO(archive), restored) == 0
+    reply = json.loads(restored.getvalue().strip().splitlines()[-1])
+    assert reply["ok"] and reply["result"]["restored"] == 1
+    assert save.read_text() == "progress 1"
+    assert (Path(prep["base"]) / "saves-before-restore.tar.gz").is_file()
 
 
 def test_venture_prepare_rejects_lepton_install(monkeypatch, tmp_path):

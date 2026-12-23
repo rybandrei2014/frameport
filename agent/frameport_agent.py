@@ -50,7 +50,7 @@ try:
 except ImportError:  # Windows: pc_revive loads this file for its VDF code only (GitHub #131)
     fcntl = None
 
-AGENT_VERSION = 133
+AGENT_VERSION = 134
 HOME = os.path.expanduser("~")
 STEAM = os.path.join(HOME, ".local/share/Steam")
 ANCHORS = os.path.join(HOME, "Applications/quest-frame")
@@ -2172,7 +2172,7 @@ def mounts(path=None):
 
 def _inside(path, root):
     path, root = os.path.normpath(path), os.path.normpath(root)
-    return path == root or path.startswith(root.rstrip("/") + "/")
+    return path == root or path.startswith(root.rstrip("/\\") + os.sep)
 
 
 def mount_of(path, table=None):
@@ -12518,8 +12518,12 @@ SAVES_SKIP_EXT = (".obb", ".apk", ".foz", ".mp4", ".m4v", ".mkv", ".webm", ".mov
 SAVES_SKIP_PREFIX = ("fb_snap_", "framebridge")  # FrameBridge's snapshots, config and state (FramePort writes them)
 
 
-def saves_roots(base, pkg):
-    """{"internal": .../internal/<pkg> (= /data/data/<pkg>), "external": .../external/Android/data/<pkg>}."""
+def saves_roots(base, pkg, dep=None):
+    """{"internal": .../internal/<pkg> (= /data/data/<pkg>), "external": .../external/Android/data/<pkg>} for
+    Lepton; Venture has one account tree under <data_dir>/data/users/local/<pkg>."""
+    if is_venture_dep(dep):
+        data = (dep or {}).get("data_dir") or os.path.join(base, "venture-data")
+        return {"internal": os.path.join(data, "data", "users", "local", pkg)}
     data = os.path.join(base, "lepton-data")
     return {"internal": os.path.join(data, "internal", pkg),
             "external": os.path.join(data, "external", "Android", "data", pkg)}
@@ -12761,7 +12765,10 @@ def stage_saves_archive(inp, staging, max_file=SAVES_RESTORE_MAX_FILE, max_total
 
 
 def _saves_dest(roots, parts):
-    return os.path.join(roots[parts[0]], *parts[1:])
+    root = roots.get(parts[0])
+    if root is None:
+        raise AgentError(f"this backup uses {parts[0]} saves, which this game's runtime doesn't use")
+    return os.path.join(root, *parts[1:])
 
 
 def check_saves_destinations(roots, entries):
@@ -12871,10 +12878,16 @@ def saves_context(args):
     if dep.get("kind") in ("pcvr", "linux"):
         raise AgentError("save backups are for Quest (Android) games only")
     base = dep["base"]
-    if not os.path.isdir(os.path.join(base, "lepton-app")) and not os.path.isdir(os.path.join(base, "lepton-data")):
+    venture = is_venture_dep(dep)
+    if venture:
+        data_dir = dep.get("data_dir") or os.path.join(base, "venture-data")
+    else:
+        data_dir = os.path.join(base, "lepton-data")
+    if not os.path.isdir(os.path.join(base, "venture" if venture else "lepton-app")) and \
+            not os.path.isdir(data_dir):
         raise AgentError(f"{pkg}'s files are missing at {base} (storage not mounted?)")
-    roots = saves_roots(base, pkg)
-    data = os.path.realpath(os.path.join(base, "lepton-data"))
+    roots = saves_roots(base, pkg, dep)
+    data = os.path.realpath(data_dir)
     for r in roots.values():
         if os.path.islink(r) or (os.path.lexists(r) and not _inside(os.path.realpath(r), data)):
             raise AgentError(f"{r} is a link: refusing")
@@ -12907,6 +12920,8 @@ class _SavesLock:
 
 
 def saves_running(dep):
+    if is_venture_dep(dep):
+        return bool(pcvr_pids(dep["base"]))
     return bool(dep.get("appid")) and container_running(dep["appid"])
 
 
@@ -13261,10 +13276,11 @@ def saves_files_here(args):
     """A Files-tab operation on the game's internal storage, run where its files are reachable (podman's namespace)."""
     import stat as st_
 
-    pkg, _dep, roots = saves_context(args)
+    pkg, dep, roots = saves_context(args)
     root, op = roots["internal"], args.get("op")
     if op == "info":
-        return {"root": root, "android": f"/data/data/{pkg}", "exists": os.path.isdir(root)}
+        android = f"/data/users/local/{pkg}" if is_venture_dep(dep) else f"/data/data/{pkg}"
+        return {"root": root, "android": android, "exists": os.path.isdir(root)}
     if not os.path.isdir(root):
         raise AgentError("the game hasn't created its storage yet: start it once")
     if op == "list":

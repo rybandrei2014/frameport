@@ -1,7 +1,8 @@
 """Save backups of Quest games (GitHub discussion #352: Steam doesn't sync them).
 
-The Frame agent streams a game's saves as one tar.gz over an SSH exec channel (`_backup_saves`: its internal
-/data/data/<pkg> folder and its /sdcard/Android/data/<pkg> folder, caches and big content left out; the archive's
+The Frame agent streams a game's saves as one tar.gz over an SSH exec channel (`_backup_saves`: Lepton's
+internal /data/data/<pkg> and /sdcard/Android/data/<pkg> folders, or Venture's data/users/local/<pkg> tree;
+caches and big content left out; the archive's
 last member `frameport-saves.json` lists every file with size and sha256). Backups live on this PC in
 <user data>/save-backups/<pkg>/<YYYYmmdd-HHMMSS>.tar.gz with a <same>.json sidecar (the manifest without the file
 list); the newest `keep_count()` per game are kept (setting `saves.keep`). Restoring streams one back
