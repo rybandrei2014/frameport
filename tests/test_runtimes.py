@@ -41,6 +41,15 @@ def test_venture_foveation_mapping():
     assert env["DISABLE_VULKAN_FDM_INJECTION_LAYER"] == "1"
 
 
+def test_venture_display_mapping():
+    assert runtimes.display_args(1.0, 0.0) == {"resolution": "runtime", "frame_rate": "runtime"}
+    assert runtimes.display_args(1.2, 90.0) == {"resolution": "144%", "frame_rate": "90"}
+    assert runtimes.display_args(0.5, 72.0) == {"resolution": "25%", "frame_rate": "72"}
+    assert runtimes.display_args(2.0, 144.0) == {"resolution": "400%", "frame_rate": "144"}
+    assert runtimes.display_args(0.9, 0.0) == {"resolution": "81%", "frame_rate": "runtime"}
+    assert runtimes.display_env(1.1, 96.0) == {"VENTURE_RESOLUTION": "121%", "VENTURE_FRAME_RATE": "96"}
+
+
 def test_venture_triage_signatures_only_for_venture_runtime():
     log = "FramePort: venture-runtime is missing or not executable: /x\n"
     venture = triage(log, "EXITED", "com.x.game", runtime="venture")

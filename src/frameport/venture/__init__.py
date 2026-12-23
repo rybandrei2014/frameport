@@ -6,6 +6,8 @@ from .launch import (
     FOVEATION_MODES,
     check_launch_script,
     render_launch_sh,
+    validate_display,
+    venture_display_env,
     venture_foveation_env,
 )
 from .plan import ApkIdentity, PlanError, build_plan, inspect_apk, validate_plan, write_plan
@@ -46,7 +48,9 @@ __all__ = [
     "local_provider_binary",
     "render_launch_sh",
     "runtime_binary_sha256",
+    "validate_display",
     "validate_plan",
+    "venture_display_env",
     "venture_foveation_env",
     "verify_runtime_layout",
     "write_plan",

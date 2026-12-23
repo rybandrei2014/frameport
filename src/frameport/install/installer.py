@@ -278,6 +278,15 @@ def _venture_foveation_args(entry: dict | None) -> dict:
     return foveation_args(foveation_preference(entry or {}))
 
 
+def _venture_display_args(entry: dict | None) -> dict:
+    from ..core.controllers import effective_adapter_settings
+    from ..runtimes import display_args
+
+    patches = ((entry or {}).get("recipe") or {}).get("patches") or {}
+    effective = effective_adapter_settings(patches)
+    return display_args(effective.get("scale", 1.0), effective.get("refresh_rate", 0.0))
+
+
 def ensure_venture_runtime(frame: Frame, reporter: Reporter, *, force: bool = False) -> dict:
     from ..venture import (
         RUNTIME_APPIMAGE_SHA256,
@@ -366,6 +375,7 @@ def install_venture(frame: Frame, plan: InstallPlan, reporter: Reporter) -> dict
         artwork.fetch(plan.package, plan.apk)
         artwork_manifest = upload_steam_art(frame, plan.package, prep["base"], reporter)
     foveation = _venture_foveation_args(entry)
+    display = _venture_display_args(entry)
     args = {
         "package": plan.package,
         "title": plan.title,
@@ -375,6 +385,8 @@ def install_venture(frame: Frame, plan: InstallPlan, reporter: Reporter) -> dict
         "foveation": foveation["foveation"],
         "dynamic_level": foveation["dynamic_level"],
         "fixed_level": foveation["fixed_level"],
+        "resolution": display["resolution"],
+        "frame_rate": display["frame_rate"],
         "runtime_binary_sha256": runtime_sha,
         "tags": _tags(plan.package),
         "recipe": _recipe_record(deployment_recipe(plan.recipe), (entry or {}).get("source_id")),

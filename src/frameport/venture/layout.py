@@ -37,6 +37,8 @@ def build_deployment(
     runtime_version: str = RUNTIME_VERSION,
     runtime_binary_sha256: str = "",
     log_level: int = DEFAULT_LOG_LEVEL,
+    resolution: str = "runtime",
+    frame_rate: str = "runtime",
     agent_version: int | None = None,
     recipe: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -66,6 +68,7 @@ def build_deployment(
             "owner": "venture",
             "host_fdm_injection": False,
         },
+        "display": {"resolution": resolution, "frame_rate": frame_rate},
         "account": {"mode": "local", "leaderboard_writes": False},
         "log_level": int(log_level),
         "launcher": {"env": {}},

@@ -15,7 +15,9 @@ from frameport.venture import (
     frame_paths,
     inspect_apk,
     render_launch_sh,
+    validate_display,
     validate_plan,
+    venture_display_env,
     venture_foveation_env,
     write_plan,
 )
@@ -71,9 +73,13 @@ def test_launch_script_has_exclusive_venture_foveation_and_local_account():
         log_path="/home/steamos/Applications/quest-frame/com.x.game/launch.log",
         package="com.x.game",
         foveation="dynamic",
+        resolution="121%",
+        frame_rate="90",
     )
     assert check_launch_script(script) == []
     assert 'export VENTURE_FOVEATION=dynamic' in script
+    assert "export VENTURE_RESOLUTION=121%" in script
+    assert "export VENTURE_FRAME_RATE=90" in script
     assert "export DISABLE_VULKAN_FDM_INJECTION_LAYER=1" in script
     assert "--account local" in script
     assert "--no-leaderboard-writes" in script
@@ -84,6 +90,12 @@ def test_launch_script_has_exclusive_venture_foveation_and_local_account():
         assert env["DISABLE_VULKAN_FDM_INJECTION_LAYER"] == "1"
     with pytest.raises(ValueError):
         venture_foveation_env("invalid")
+    assert venture_display_env(1.2, 90) == {"VENTURE_RESOLUTION": "144%", "VENTURE_FRAME_RATE": "90"}
+    assert validate_display("1680x1760", "72") == ("1680x1760", "72")
+    with pytest.raises(ValueError):
+        validate_display("5%", "72")
+    with pytest.raises(ValueError):
+        validate_display("runtime", "5")
     assert check_launch_script("#!/bin/sh\n--account local")  # missing required tokens
 
 

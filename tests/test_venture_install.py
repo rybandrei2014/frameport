@@ -76,6 +76,7 @@ def test_install_venture_builds_source_plan_and_finalizes(tmp_path, monkeypatch)
     assert fin["package"] == "mr.com.rustltd.h3vr2"
     assert fin["version"] == "20261210B"
     assert fin["foveation"] == "dynamic"
+    assert fin["resolution"] == "runtime" and fin["frame_rate"] == "runtime"
     assert fin["runtime_binary_sha256"] == "rt"
     assert fin["preserve_data"] is False and fin["consume_artwork"] is False
     assert [(f["name"], f["kind"]) for f in fin["plan"]["files"]] == [

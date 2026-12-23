@@ -38,7 +38,21 @@ class FrameVentureTarget(FrameLeptonTarget):
         return super().session_log(package)
 
     def set_settings(self, package, settings, *, foveation=None):
-        if foveation is None:
+        if foveation is None and not settings:
             return {"unchanged": True}
-        args = _foveation_args(foveation)
+        from ..core import library
+        from ..core.controllers import effective_adapter_settings, scale_default
+        from ..patches.settings import foveation_preference
+        from ..runtimes import display_args
+
+        entry = library.game(package) or {}
+        recipe = library.recipe_from_dict(entry["recipe"]) if entry.get("recipe") else None
+        effective = effective_adapter_settings(recipe.patches if recipe else {})
+        effective["scale"] = effective.get("scale", scale_default())
+        for key in ("scale", "refresh_rate"):
+            if key in settings:
+                effective[key] = settings[key]
+        preference = foveation if foveation is not None else foveation_preference(entry)
+        args = {**_foveation_args(preference),
+                **display_args(effective["scale"], effective.get("refresh_rate", 0.0))}
         return self.connect().frame.agent("venture_configure", package=package, **args)

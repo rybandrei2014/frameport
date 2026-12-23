@@ -88,3 +88,17 @@ def foveation_env(preference: dict[str, Any] | None) -> dict[str, str]:
         "VENTURE_FOVEATION_FIXED_LEVEL": args["fixed_level"],
         "DISABLE_VULKAN_FDM_INJECTION_LAYER": "1",
     }
+
+
+def display_args(scale: float = 1.0, refresh_rate: float = 0.0) -> dict[str, str]:
+    """Map shared render-resolution/refresh preferences to Venture configure arguments."""
+    from .venture.launch import venture_display_env
+
+    env = venture_display_env(scale, refresh_rate)
+    return {"resolution": env["VENTURE_RESOLUTION"], "frame_rate": env["VENTURE_FRAME_RATE"]}
+
+
+def display_env(scale: float = 1.0, refresh_rate: float = 0.0) -> dict[str, str]:
+    from .venture.launch import venture_display_env
+
+    return venture_display_env(scale, refresh_rate)

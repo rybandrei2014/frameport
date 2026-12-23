@@ -750,10 +750,17 @@ def triage(logfile: Path = typer.Argument(..., help="a launch.log"),
 @app.command()
 def settings(package: str, values: list[str] = typer.Argument(..., help="key=value pairs"),
              frame: Optional[str] = typer.Option(None, help=FRAME_HELP)):
-    """Change FrameBridge settings of an installed game (no rebuild), for example scale=1.2."""
-    target = _target(frame)
+    """Change runtime settings of an installed game (no rebuild), for example scale=1.2 or refresh_rate=90."""
+    from . import runtimes
+
+    pkg = _pkgs(package, False)[0]
+    target = _target(frame, runtime=runtimes.resolve_runtime(library.game(pkg), "auto"))
+    dep = target.deployment(pkg)
+    if dep:
+        resolved = runtimes.resolve_runtime(library.game(pkg), "auto", dep)
+        target = pipeline.target_for_runtime(target, resolved)
     kv = dict(v.split("=", 1) for v in values)
-    typer.echo(json.dumps(target.set_settings(package, kv), indent=1))
+    typer.echo(json.dumps(target.set_settings(pkg, kv), indent=1))
 
 
 @app.command()

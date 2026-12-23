@@ -53,7 +53,7 @@ def install_fake_runtime(a, binary_bytes=b"runtime"):
 
 def test_venture_runtime_status_and_prepare(monkeypatch, tmp_path):
     a = load_agent(monkeypatch, tmp_path)
-    assert a.AGENT_VERSION == 134
+    assert a.AGENT_VERSION == 135
     status = a.cmd_venture_runtime_status({})
     assert status["installed"] is False
     assert status["missing"]
@@ -152,6 +152,7 @@ def test_venture_prepare_finalize_configure_list_uninstall(monkeypatch, tmp_path
     assert (game_dir / "plan.json").is_file()
     launch = Path(prep["launch_sh"]).read_text()
     assert "VENTURE_FOVEATION=dynamic" in launch and "--account local" in launch
+    assert "VENTURE_RESOLUTION=runtime" in launch and "VENTURE_FRAME_RATE=runtime" in launch
     assert "--no-leaderboard-writes" in launch
     assert "PLAYS_LOG=" in launch and 'echo "start $(date +%s)"' in launch
     assert not incoming.exists()
@@ -160,9 +161,13 @@ def test_venture_prepare_finalize_configure_list_uninstall(monkeypatch, tmp_path
     game = next(g for g in listed if g["package"] == "mr.com.rustltd.h3vr2")
     assert game["runtime"]["backend"] == "venture" and game["apk_present"]
 
-    cfg = a.cmd_venture_configure({"package": "mr.com.rustltd.h3vr2", "foveation": "off", "log_level": 3})
+    cfg = a.cmd_venture_configure({"package": "mr.com.rustltd.h3vr2", "foveation": "off", "log_level": 3,
+                                    "resolution": "144%", "frame_rate": "90"})
     assert cfg["deployment"]["foveation"]["mode"] == "off"
+    assert cfg["deployment"]["display"] == {"resolution": "144%", "frame_rate": "90"}
     assert "VENTURE_FOVEATION=off" in Path(prep["launch_sh"]).read_text()
+    assert "VENTURE_RESOLUTION=144%" in Path(prep["launch_sh"]).read_text()
+    assert "VENTURE_FRAME_RATE=90" in Path(prep["launch_sh"]).read_text()
     assert "VENTURE_LOG_LEVEL=3" in Path(prep["launch_sh"]).read_text()
 
     log_path = Path(prep["log"])
@@ -269,6 +274,7 @@ def test_venture_move_rebases_launcher_and_record(monkeypatch, tmp_path):
     assert str(old_base / "venture") not in text
     assert "VENTURE_FOVEATION=dynamic" in text
     assert "VENTURE_FOVEATION_DYNAMIC_LEVEL=high" in text
+    assert "VENTURE_RESOLUTION=runtime" in text and "VENTURE_FRAME_RATE=runtime" in text
 
 
 def test_venture_saves_use_venture_data_tree_and_backup_restore(monkeypatch, tmp_path):

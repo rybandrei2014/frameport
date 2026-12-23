@@ -176,8 +176,10 @@ def _open(app: FramePortApp, package: str, g: dict | None, values: dict, foveati
         else:
             control = C.switch(value=bool(foveation.get(key)),
                                on_change=lambda e: foveation_change("test", bool(e.control.value)))
+        foveation_label = ("Foveated rendering (Venture)" if key == "mode" and runtime_choice["value"] == "venture"
+                           else ui["label"])
         foveation_rows[key] = ft.Container(ft.Row([
-            ft.Column([C.body(tr(ui["label"]), T.TEXT, weight=ft.FontWeight.W_500),
+            ft.Column([C.body(tr(foveation_label), T.TEXT, weight=ft.FontWeight.W_500),
                        C.meta(tr(ui["help"]), T.TEXT_2)], spacing=T.px(2), expand=True), control],
             spacing=T.S4, vertical_alignment=ft.CrossAxisAlignment.CENTER),
             padding=ft.Padding(0, T.px(8), 0, T.px(8)))

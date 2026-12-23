@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """FramePort agent: runs ON the Steam Frame (SteamOS, python3 stdlib only).
 
 The PC app uploads this file to ~/.local/share/frameport/agent/ and calls:
@@ -50,7 +50,7 @@ try:
 except ImportError:  # Windows: pc_revive loads this file for its VDF code only (GitHub #131)
     fcntl = None
 
-AGENT_VERSION = 134
+AGENT_VERSION = 135
 HOME = os.path.expanduser("~")
 STEAM = os.path.join(HOME, ".local/share/Steam")
 ANCHORS = os.path.join(HOME, "Applications/quest-frame")
@@ -960,7 +960,7 @@ def battery_state():
     """The Frame's battery: {"percent", "status" (Charging/Discharging/Full/Not charging), "plugged", "draining"};
     None without one. "plugged" = a charger reports online (or the battery says it's charging/full); "draining" = the
     battery's own gauge says Discharging (with a charger: it supplies less than the Frame uses, or just booted).
-    On the Frame (2026-10-03): max1720x_bat (Battery), pm8550b-charger (Unknown), tcpm вЂ¦typec (USB, online=1)."""
+    On the Frame (2026-10-03): max1720x_bat (Battery), pm8550b-charger (Unknown), tcpm …typec (USB, online=1)."""
     def read(path):
         try:
             with open(path) as f:
@@ -1504,7 +1504,7 @@ def remove_tree(path):
 
 
 def grid_files(grid, appid):
-    """A shortcut's grid artwork (<appid>p.jpg, <appid>_hero.png, вЂ¦): exact names, never another appid that merely
+    """A shortcut's grid artwork (<appid>p.jpg, <appid>_hero.png, …): exact names, never another appid that merely
     starts with the same digits."""
     pat = re.compile(rf"^{re.escape(str(appid))}(p|_hero|_logo|_icon)?\.[A-Za-z0-9]+$")
     try:
@@ -2433,7 +2433,7 @@ def steam_gameid(appid):
 NOT_IN_LIBRARY = "not in the Frame's Steam library"
 
 # Fallback library entry (GitHub #21/#30): on some Frames Steam never picks up the shortcuts FramePort writes into
-# shortcuts.vdf (Play: "Game configuration unavailable", Steam's log: RequestingLicense в†’ AppError_9), while games
+# shortcuts.vdf (Play: "Game configuration unavailable", Steam's log: RequestingLicense → AppError_9), while games
 # registered through Steam's devkit interface work there (Valve's Devkit Management Tool, MIT: the same pipe command,
 # ~/devkit-game/<gameid>/ + <gameid>-argv.json/-settings.json). Steam adds those live, without a restart, and runs
 # argv[0] relative to the game's folder: a link to the game's launch.sh. Steam names them "Devkit Game: <gameid>"
@@ -3417,7 +3417,7 @@ def overlay_entry(app):
 
 def cmd_register_vr_overlay(args):
     """Register an installed app as a SteamVR overlay app: {package, autostart, app (its bundled manifest's overlay
-    entry, optional), manifest_dir (that manifest's folder in the app's files)} в†’ register_overlay()'s result. The
+    entry, optional), manifest_dir (that manifest's folder in the app's files)} → register_overlay()'s result. The
     deployment records it (overlay apps skip launch tests and don't count as a running game)."""
     pkg = check_pkg(args["package"])
     dep = deployment(pkg)
@@ -4247,7 +4247,7 @@ def set_folder_lines(text, pkg, wanted):
 
 
 def extra_folder_path(value, home=HOME):
-    """(the checked real path, the /sdcard name) of an extra folder setting: relative to home, ~/вЂ¦, or an absolute
+    """(the checked real path, the /sdcard name) of an extra folder setting: relative to home, ~/…, or an absolute
     path in home. Raises AgentError for anything outside home, hidden, missing or not a folder."""
     value = str(value or "").strip()
     if not value or "\n" in value or "\0" in value or ":" in value:
@@ -7148,7 +7148,7 @@ def cmd_finalize(args):
     base, anchor, incoming = prep["base"], prep["anchor"], prep["incoming"]
     lepton = prep["lepton"]
     if not lepton:
-        raise AgentError("Lepton is not installed (Developer Mode в†’ install/launch 'Lepton Development' once)")
+        raise AgentError("Lepton is not installed (Developer Mode → install/launch 'Lepton Development' once)")
     app = os.path.join(base, "lepton-app")
     os.makedirs(os.path.join(app, "obb"), exist_ok=True)
     os.makedirs(anchor, exist_ok=True)
@@ -8365,7 +8365,7 @@ def set_libovr_redirect(base, exe_rel, enabled, bundled=False):
     """LoadLibrary redirect (pure runtime substitution): put LibOVRRT{64,32}_1.dll in the game's own DLL search dir as
     a symlink to Revive's LibReviveXR runtime, so the game's Oculus SDK finds a runtime to load. The symlink keeps the
     DLL in the revive/ folder, so its sibling dependencies still resolve. This does NOT touch the game's runtime
-    signature check вЂ” a build that verifies the Oculus signature of LibOVRRT will still reject Revive's (unsigned)
+    signature check — a build that verifies the Oculus signature of LibOVRRT will still reject Revive's (unsigned)
     runtime; this only helps builds that don't verify it. We only ever create/remove our own symlink, never a real
     DLL the game shipped. Removed when disabled."""
     game = os.path.join(base, "game")
@@ -8405,7 +8405,7 @@ def cmd_finalize_pcvr(args):
     base, anchor, appid, incoming = prep["base"], prep["anchor"], prep["appid"], prep["incoming"]
     tool = prep["proton"]
     if not tool:
-        raise AgentError("Proton isn't installed on the Frame yet (FramePort: Frame в†’ Install Proton)")
+        raise AgentError("Proton isn't installed on the Frame yet (FramePort: Frame → Install Proton)")
     exe_rel = os.path.normpath(args["exe"])
     if exe_rel.startswith("..") or os.path.isabs(exe_rel):
         raise AgentError(f"bad exe path {args['exe']!r}")
@@ -9403,12 +9403,16 @@ def rebase_launcher(dep, anchor, new):
         runtime_dir = (dep.get("runtime") or {}).get("dir") or VENTURE_RUNTIME_DIR
         paths = _venture_paths(new, pkg, dep.get("version_code") or "", anchor)
         foveation = (dep.get("foveation") or {}).get("mode", "off")
+        display = dep.get("display") or {}
         text = _venture_launch_sh(
             runtime_dir=runtime_dir, game_dir=paths["game_dir"], data_dir=paths["data_dir"],
             log_path=paths["log"], package=pkg, foveation=foveation,
             dynamic_level=dep.get("dynamic_level", "high"),
             fixed_level=dep.get("fixed_level", "medium"),
-            log_level=int(dep.get("log_level", 2)), plays_log=os.path.join(anchor, "plays.log"))
+            log_level=int(dep.get("log_level", 2)),
+            resolution=display.get("resolution", "runtime"),
+            frame_rate=display.get("frame_rate", "runtime"),
+            plays_log=os.path.join(anchor, "plays.log"))
     elif kind == "quest":
         text, n = set_app_dir(text, new, pkg)
         if not n:
@@ -9736,7 +9740,7 @@ def unity_logs(base, since=0.0):
 
 def game_logs(base, since=0.0):
     """The game's own logs from the Proton prefix, newest first: Unreal Saved/Logs/*.log (tail) and crash summaries
-    (Saved/Crashes/*/CrashContext.runtime-xml в†’ error message + call stack), Unity's Player.log / crash error.log
+    (Saved/Crashes/*/CrashContext.runtime-xml → error message + call stack), Unity's Player.log / crash error.log
     (agent v67), Revive's logs."""
     out = unity_logs(base, since)
     local = os.path.join(base, LOCAL_APPDATA)
@@ -10266,7 +10270,7 @@ TCP_STATES = {"01": "ESTABLISHED", "02": "SYN_SENT", "03": "SYN_RECV", "04": "FI
 
 
 def _remote_kind(hexaddr):
-    """/proc/net/tcp(6) remote address в†’ loopback / local / internet (never the address itself: it would need
+    """/proc/net/tcp(6) remote address → loopback / local / internet (never the address itself: it would need
     redacting, and what matters is whether the game waits on the internet)."""
     import ipaddress
     try:
@@ -10677,7 +10681,7 @@ def cmd_cleanup(args):
         on_drive = any(p != os.path.realpath(d) and _inside(p, os.path.realpath(d)) for d in drive_dirs) \
             and not any(_inside(p, os.path.realpath(b)) or _inside(os.path.realpath(b), p) for b in bases)
         if not on_drive and (not first or first.startswith(".") or p == ANCHORS or p.startswith(ANCHORS + os.sep)):
-            # only ordinary folders in the home folder: never dot folders (.ssh, .steam, .local, .configвЂ¦)
+            # only ordinary folders in the home folder: never dot folders (.ssh, .steam, .local, .config…)
             raise AgentError(f"refusing to remove {extra}")
         if os.path.exists(p):
             freed += (sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(p) for f in fs)
@@ -11606,7 +11610,7 @@ def not_started(text, waited, grace=30):
 # running FramePort games with fps, processes) and takes control lines (interval, process filter, end a process or a
 # game) until stdin closes. Sources (dev Frame, SteamOS 0.4.3, kernel 6.18, 2026-10-07): GPU busy = summed DRM fdinfo
 # `drm-engine-gpu` ns of every render-node fd (msm), GPU clock from devfreq 3d00000.gpu, 48 thermal zones grouped by
-# type, max34417 power monitors (ВµW; vph = the whole system), the max1720x battery gauge, FrameBridge's `pacing:` lines
+# type, max34417 power monitors (µW; vph = the whole system), the max1720x battery gauge, FrameBridge's `pacing:` lines
 # for fps. Cheap by design: a naive sample (fd scan of ~520 processes) cost 43 ms CPU, so kernel threads are skipped
 # after their first sighting and render fds are cached per process.
 PROC = "/proc"
@@ -11680,7 +11684,7 @@ def monitor_plan(modules=None):
 
 
 def read_cpu_times():
-    """[total, core0, core1, вЂ¦] as (busy, all) jiffies from /proc/stat."""
+    """[total, core0, core1, …] as (busy, all) jiffies from /proc/stat."""
     out = []
     for line in _rd(f"{PROC}/stat").splitlines():
         if not line.startswith("cpu"):
@@ -11748,7 +11752,7 @@ def temp_zones():
 
 
 def read_temps(zones):
-    """({group: hottest В°C}, {group: {zone: В°C}})"""
+    """({group: hottest °C}, {group: {zone: °C}})"""
     groups, detail = {}, {}
     for group, name, path in zones:
         v = _num(_rd(path))
@@ -11761,7 +11765,7 @@ def read_temps(zones):
 
 
 def power_rails():
-    """[(label, power*_input path)] of the max34417 power monitors (ВµW) that RAIL_GROUPS names."""
+    """[(label, power*_input path)] of the max34417 power monitors (µW) that RAIL_GROUPS names."""
     out = []
     for h in sorted(glob.glob(f"{SYS}/class/hwmon/hwmon*")):
         for lab in sorted(glob.glob(f"{h}/power*_label")):
@@ -11805,7 +11809,7 @@ def find_fan():
 
 
 class BatteryReader:
-    """battery_state() fields + watts (negative = draining), seconds to empty/full, health, cycles, В°C. The gauge sits
+    """battery_state() fields + watts (negative = draining), seconds to empty/full, health, cycles, °C. The gauge sits
     on I2C (~0.7 ms of kernel time per file on the Frame), so the paths are found once, current and voltage are read
     every 2 s and everything else every 10 s."""
     FAST = (("current", "current_now"), ("voltage", "voltage_now"))
@@ -11935,7 +11939,7 @@ def cgroup_dir(pid):
 
 
 def cgroup_usage(d):
-    """(cpu usage Вµs, memory bytes) of a cgroup directory."""
+    """(cpu usage µs, memory bytes) of a cgroup directory."""
     m = re.search(r"^usage_usec (\d+)", _rd(f"{d}/cpu.stat"), re.M)
     return (int(m.group(1)) if m else None), _num(_rd(f"{d}/memory.current"))
 
@@ -11975,7 +11979,7 @@ class Monitor:
         self.proc_prev = {}  # pid -> (cpu jiffies, time)
         self.cpu_prev = None
         self.net_prev = None
-        self.cg_prev = {}   # cgroup dir -> (usage Вµs, time)
+        self.cg_prev = {}   # cgroup dir -> (usage µs, time)
         self.logs = {}      # launch.log path -> [offset, fps, avg ms, time of the line]
         self.deps = []
         self.deps_at = -1e9
@@ -12413,7 +12417,7 @@ def monitor_session(stdin, stdout, monitor=None, sleep=time.sleep, max_ticks=Non
     """Long-lived: prints {"ready": 1, "static": {...}}, then one sample per tick. Control lines on stdin:
     {"interval": 1|2|5}, {"procs": "game"|"steam"|"all"}, {"pause": bool}, {"modules": [...]|"all"} (v73: only those
     collectors run, see monitor_plan), {"id": n, "kill": pid, "sig": "TERM"|"KILL", "force": bool}, {"id": n,
-    "end_game": package} (each with an id gets {"reply": n, "ok": вЂ¦}). Ends at EOF or when the SSH session (parent)
+    "end_game": package} (each with an id gets {"reply": n, "ok": …}). Ends at EOF or when the SSH session (parent)
     is gone."""
     import threading
 
@@ -13238,7 +13242,7 @@ def fetch_save_snapshot(args, out, err):
 # ------------------------------------------------------------------------------------------ Files tab (GitHub #532)
 # The PC's Files tab browses most locations over SFTP. Two things need the agent: a game's internal storage (Lepton's
 # /data/data/<pkg>, where Unreal and Unity keep saves), whose files belong to the container's mapped user ids and are
-# only reachable in podman's user namespace (like save backups), and "Move toвЂ¦", which copies on the Frame when the
+# only reachable in podman's user namespace (like save backups), and "Move to…", which copies on the Frame when the
 # two folders are on different file systems. Saves are never changed while the game runs (its launch lock is held).
 FILES_CHUNK = 1 << 20
 
@@ -13265,7 +13269,7 @@ def _files_name(name):
 
 
 def _files_lepton_link(path):
-    """One of Lepton's links at the top of a game's /sdcard (Movies в†’ ~/Videos, вЂ¦): moving it breaks the game's view
+    """One of Lepton's links at the top of a game's /sdcard (Movies → ~/Videos, …): moving it breaks the game's view
     of the shared folders."""
     parent = os.path.dirname(os.path.normpath(path))
     return (os.path.islink(path) and os.path.basename(parent) == "external"
@@ -13353,7 +13357,7 @@ def _saves_ns_reply(op, args, here):
 
 
 def cmd_saves_files(args):
-    """The Files tab's "<game> вЂ” saves" location (the game's /data/data/<pkg>): op info | list (path, hidden) |
+    """The Files tab's "<game> — saves" location (the game's /data/data/<pkg>): op info | list (path, hidden) |
     mkdir (parent, name) | rename (path, name) | delete (paths). Changes are refused while the game runs and hold its
     launch lock; info and list also work while it runs (info says whether it does)."""
     _pkg, dep, _roots = saves_context(args)
@@ -13509,7 +13513,7 @@ def saves_put_session(args, inp, out):
         return 1
 
 
-# --- Move toвЂ¦
+# --- Move to…
 def _files_end(end):
     """(root, package or None) of one end of a move: {"saves": pkg} = that game's internal storage, else {"root":
     an absolute folder} (one of the Files tab's locations; never / itself)."""
@@ -13734,8 +13738,44 @@ def _venture_paths(base, pkg, version_code, anchor):
             "deployment_json": os.path.join(anchor, "deployment.json")}
 
 
+def _venture_display(resolution="runtime", frame_rate="runtime"):
+    resolution = str(resolution or "runtime")
+    frame_rate = str(frame_rate or "runtime")
+    if resolution != "runtime":
+        if resolution.endswith("%"):
+            raw = resolution[:-1]
+            try:
+                percent = float(raw)
+            except ValueError as exc:
+                raise AgentError(f"invalid VENTURE_RESOLUTION percent: {resolution!r}") from exc
+            if not 10 <= percent <= 400:
+                raise AgentError("VENTURE_RESOLUTION percent must be 10..400")
+            resolution = f"{raw}%"
+        elif "x" in resolution:
+            parts = resolution.split("x", 1)
+            try:
+                width, height = int(parts[0]), int(parts[1])
+            except ValueError as exc:
+                raise AgentError(f"invalid VENTURE_RESOLUTION size: {resolution!r}") from exc
+            if not all(16 <= side <= 16384 for side in (width, height)):
+                raise AgentError("VENTURE_RESOLUTION sides must be 16..16384")
+            resolution = f"{width}x{height}"
+        else:
+            raise AgentError(f"VENTURE_RESOLUTION must be runtime, WxH, or percent%, got {resolution!r}")
+    if frame_rate != "runtime":
+        try:
+            rate = float(frame_rate)
+        except ValueError as exc:
+            raise AgentError(f"invalid VENTURE_FRAME_RATE: {frame_rate!r}") from exc
+        if not 20 <= rate <= 1000:
+            raise AgentError("VENTURE_FRAME_RATE must be 20..1000 Hz")
+        frame_rate = str(int(round(rate))) if rate == int(rate) else str(rate)
+    return resolution, frame_rate
+
+
 def _venture_launch_sh(*, runtime_dir, game_dir, data_dir, log_path, package, foveation="off",
-                       dynamic_level="high", fixed_level="medium", log_level=2, plays_log=None):
+                       dynamic_level="high", fixed_level="medium", log_level=2, plays_log=None,
+                       resolution="runtime", frame_rate="runtime"):
     modes = ("off", "fixed", "dynamic")
     levels = ("low", "medium", "high")
     if foveation not in modes:
@@ -13744,6 +13784,7 @@ def _venture_launch_sh(*, runtime_dir, game_dir, data_dir, log_path, package, fo
         raise AgentError(f"foveation level must be one of {levels}")
     if not (0 <= int(log_level) <= 4):
         raise AgentError("VENTURE_LOG_LEVEL must be 0..4")
+    resolution, frame_rate = _venture_display(resolution, frame_rate)
     runtime_binary = os.path.join(runtime_dir, "usr/venture/venture-runtime")
     lines = [
         "#!/usr/bin/env bash",
@@ -13765,6 +13806,8 @@ def _venture_launch_sh(*, runtime_dir, game_dir, data_dir, log_path, package, fo
         "",
         'export VENTURE_DATA_DIR="$DATA_DIR"',
         f"export VENTURE_LOG_LEVEL={shlex.quote(str(int(log_level)))}",
+        f"export VENTURE_RESOLUTION={shlex.quote(resolution)}",
+        f"export VENTURE_FRAME_RATE={shlex.quote(frame_rate)}",
         f"export VENTURE_FOVEATION={shlex.quote(foveation)}",
         f"export VENTURE_FOVEATION_FIXED_LEVEL={shlex.quote(fixed_level)}",
         f"export VENTURE_FOVEATION_DYNAMIC_LEVEL={shlex.quote(dynamic_level)}",
@@ -14031,9 +14074,12 @@ def cmd_venture_finalize(args):
     dynamic_level = args.get("dynamic_level") or "high"
     fixed_level = args.get("fixed_level") or "medium"
     log_level = int(args.get("log_level", 2))
+    resolution, frame_rate = _venture_display(args.get("resolution") or "runtime",
+                                              args.get("frame_rate") or "runtime")
     script = _venture_launch_sh(runtime_dir=runtime_dir, game_dir=game_dir, data_dir=prep["data_dir"],
                                 log_path=prep["log"], package=pkg, foveation=foveation,
                                 dynamic_level=dynamic_level, fixed_level=fixed_level, log_level=log_level,
+                                resolution=resolution, frame_rate=frame_rate,
                                 plays_log=os.path.join(anchor, "plays.log"))
     launch_path = prep["launch_sh"]
     with open(launch_path + ".tmp", "w") as f:
@@ -14067,6 +14113,7 @@ def cmd_venture_finalize(args):
         "foveation": {"mode": foveation, "owner": "venture", "host_fdm_injection": False},
         "dynamic_level": dynamic_level,
         "fixed_level": fixed_level,
+        "display": {"resolution": resolution, "frame_rate": frame_rate},
         "account": {"mode": "local", "leaderboard_writes": False},
         "log_level": log_level,
         "launcher": {"env": {}},
@@ -14101,10 +14148,14 @@ def cmd_venture_configure(args):
     dynamic_level = args.get("dynamic_level", dep.get("dynamic_level", "high"))
     fixed_level = args.get("fixed_level", dep.get("fixed_level", "medium"))
     log_level = int(args.get("log_level", dep.get("log_level", 2)))
+    display = dep.get("display") or {}
+    resolution, frame_rate = _venture_display(args.get("resolution") or display.get("resolution") or "runtime",
+                                              args.get("frame_rate") or display.get("frame_rate") or "runtime")
     runtime_dir = dep.get("runtime", {}).get("dir") or VENTURE_RUNTIME_DIR
     script = _venture_launch_sh(runtime_dir=runtime_dir, game_dir=dep["game_dir"], data_dir=dep["data_dir"],
                                 log_path=dep["log"], package=pkg, foveation=foveation,
                                 dynamic_level=dynamic_level, fixed_level=fixed_level, log_level=log_level,
+                                resolution=resolution, frame_rate=frame_rate,
                                 plays_log=os.path.join(ANCHORS, pkg, "plays.log"))
     launch_path = os.path.join(ANCHORS, pkg, "launch.sh")
     with open(launch_path + ".tmp", "w") as f:
@@ -14114,6 +14165,7 @@ def cmd_venture_configure(args):
     dep.update({"title": title, "foveation": {"mode": foveation, "owner": "venture",
                                              "host_fdm_injection": False},
                 "dynamic_level": dynamic_level, "fixed_level": fixed_level,
+                "display": {"resolution": resolution, "frame_rate": frame_rate},
                 "log_level": log_level, "agent_version": AGENT_VERSION, "time": time.time()})
     if args.get("tags") is not None:
         dep["tags"] = args["tags"]

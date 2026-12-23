@@ -9,6 +9,9 @@ from .runtime import normalize_frame_path, safe_package
 FOVEATION_MODES = ("off", "fixed", "dynamic")
 FOVEATION_LEVELS = ("low", "medium", "high")
 DEFAULT_LOG_LEVEL = 2
+DISPLAY_RESOLUTION_PERCENT = (10, 400)
+DISPLAY_RESOLUTION_SIDE = (16, 16384)
+DISPLAY_FRAME_RATE = (20, 1000)
 
 _FORBIDDEN_LAUNCH_TOKENS = (
     "ENABLE_VULKAN_FDM_INJECTION_LAYER",
@@ -49,6 +52,65 @@ def venture_foveation_env(
     }
 
 
+def validate_display(resolution: str = "runtime", frame_rate: str = "runtime") -> tuple[str, str]:
+    """Validate VENTURE_RESOLUTION / VENTURE_FRAME_RATE values."""
+    if resolution != "runtime":
+        if resolution.endswith("%"):
+            raw = resolution[:-1]
+            try:
+                percent = float(raw)
+            except ValueError as exc:
+                raise ValueError(f"Invalid VENTURE_RESOLUTION percent: {resolution!r}.") from exc
+            if not (DISPLAY_RESOLUTION_PERCENT[0] <= percent <= DISPLAY_RESOLUTION_PERCENT[1]):
+                raise ValueError(f"VENTURE_RESOLUTION percent must be {DISPLAY_RESOLUTION_PERCENT[0]}.."
+                                 f"{DISPLAY_RESOLUTION_PERCENT[1]}, got {resolution!r}.")
+            resolution = f"{raw}%"
+        elif "x" in resolution:
+            parts = resolution.split("x", 1)
+            try:
+                width, height = int(parts[0]), int(parts[1])
+            except ValueError as exc:
+                raise ValueError(f"Invalid VENTURE_RESOLUTION size: {resolution!r}.") from exc
+            if not all(DISPLAY_RESOLUTION_SIDE[0] <= side <= DISPLAY_RESOLUTION_SIDE[1]
+                       for side in (width, height)):
+                raise ValueError(f"VENTURE_RESOLUTION sides must be {DISPLAY_RESOLUTION_SIDE[0]}.."
+                                 f"{DISPLAY_RESOLUTION_SIDE[1]}, got {resolution!r}.")
+            resolution = f"{width}x{height}"
+        else:
+            raise ValueError(f"VENTURE_RESOLUTION must be runtime, WxH, or percent%, got {resolution!r}.")
+    if frame_rate != "runtime":
+        try:
+            rate = float(frame_rate)
+        except ValueError as exc:
+            raise ValueError(f"Invalid VENTURE_FRAME_RATE: {frame_rate!r}.") from exc
+        if not (DISPLAY_FRAME_RATE[0] <= rate <= DISPLAY_FRAME_RATE[1]):
+            raise ValueError(f"VENTURE_FRAME_RATE must be {DISPLAY_FRAME_RATE[0]}..{DISPLAY_FRAME_RATE[1]} Hz, "
+                             f"got {frame_rate!r}.")
+        frame_rate = str(int(round(rate))) if rate == int(rate) else str(rate)
+    return resolution, frame_rate
+
+
+def venture_display_env(scale: float = 1.0, refresh_rate: float = 0.0) -> dict[str, str]:
+    """Map FramePort's shared render-resolution and refresh preferences to Venture env settings."""
+    try:
+        scale_value = float(scale)
+    except (TypeError, ValueError):
+        scale_value = 1.0
+    if not (0.5 <= scale_value <= 2.0):
+        scale_value = 1.0
+    resolution = "runtime" if abs(scale_value - 1.0) < 1e-6 else f"{round(scale_value * scale_value * 100)}%"
+    try:
+        rate_value = float(refresh_rate)
+    except (TypeError, ValueError):
+        rate_value = 0.0
+    if DISPLAY_FRAME_RATE[0] <= rate_value <= DISPLAY_FRAME_RATE[1]:
+        frame_rate = str(int(round(rate_value)))
+    else:
+        frame_rate = "runtime"
+    resolution, frame_rate = validate_display(resolution, frame_rate)
+    return {"VENTURE_RESOLUTION": resolution, "VENTURE_FRAME_RATE": frame_rate}
+
+
 def find_forbidden_launch_tokens(script: str) -> list[str]:
     upper = script.upper()
     return [token for token in _FORBIDDEN_LAUNCH_TOKENS if token in upper]
@@ -60,6 +122,8 @@ def check_launch_script(script: str) -> list[str]:
     for token in (
         "VENTURE_DATA_DIR",
         "VENTURE_LOG_LEVEL",
+        "VENTURE_RESOLUTION",
+        "VENTURE_FRAME_RATE",
         "VENTURE_FOVEATION",
         "DISABLE_VULKAN_FDM_INJECTION_LAYER",
     ):
@@ -89,6 +153,8 @@ def render_launch_sh(
     dynamic_level: str = "high",
     fixed_level: str = "medium",
     log_level: int = DEFAULT_LOG_LEVEL,
+    resolution: str = "runtime",
+    frame_rate: str = "runtime",
 ) -> str:
     if not safe_package(package):
         raise ValueError(f"Unsafe package name: {package!r}")
@@ -99,6 +165,7 @@ def render_launch_sh(
     data_dir = normalize_frame_path(data_dir)
     log_path = normalize_frame_path(log_path)
     env = venture_foveation_env(foveation, dynamic_level, fixed_level)
+    resolution, frame_rate = validate_display(resolution, frame_rate)
     runtime_binary = posixpath.join(runtime_dir, "usr/venture/venture-runtime")
     lines = [
         "#!/usr/bin/env bash",
@@ -119,6 +186,8 @@ def render_launch_sh(
         "",
         'export VENTURE_DATA_DIR="$DATA_DIR"',
         f"export VENTURE_LOG_LEVEL={shlex.quote(str(int(log_level)))}",
+        f"export VENTURE_RESOLUTION={shlex.quote(resolution)}",
+        f"export VENTURE_FRAME_RATE={shlex.quote(frame_rate)}",
         f"export VENTURE_FOVEATION={shlex.quote(env['VENTURE_FOVEATION'])}",
         f"export VENTURE_FOVEATION_FIXED_LEVEL={shlex.quote(env['VENTURE_FOVEATION_FIXED_LEVEL'])}",
         f"export VENTURE_FOVEATION_DYNAMIC_LEVEL={shlex.quote(env['VENTURE_FOVEATION_DYNAMIC_LEVEL'])}",
