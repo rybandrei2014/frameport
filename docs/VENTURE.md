@@ -35,6 +35,14 @@ H3VR2 build listed below and uses a local account.
   Lepton and Venture save trees are separate; cross-runtime archives with roots the target runtime does not use are
   refused.
 
+## Performance and thermal notes
+
+Compare identical builds, scenes and settings; warm up before sampling, use at least three interleaved samples per arm,
+and keep resolution/foveation constant within a comparison. Watch battery/thermal telemetry alongside FPS and frame
+times. `VENTURE_FOVEATION=dynamic` uses eye tracking when the host exposes it (otherwise fixed/off behavior); fixed and
+off are the fallback for thermal or compatibility testing. Games that use their own `XR_FB_foveation_vulkan` density maps
+can log `0 passes begun, 0 foveated` even while Venture is updating the eye-swapchain density map.
+
 ## Tested profiles
 
 | Game | Build | Runtime | Foveation | Account |
