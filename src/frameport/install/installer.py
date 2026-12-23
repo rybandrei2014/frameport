@@ -289,6 +289,7 @@ def _venture_display_args(entry: dict | None) -> dict:
 
 def ensure_venture_runtime(frame: Frame, reporter: Reporter, *, force: bool = False) -> dict:
     from ..venture import (
+        LOCAL_PROVIDER_RUNTIME_SHA256,
         RUNTIME_APPIMAGE_SHA256,
         RUNTIME_VERSION,
         fetch_appimage,
@@ -298,6 +299,9 @@ def ensure_venture_runtime(frame: Frame, reporter: Reporter, *, force: bool = Fa
     status = frame.agent("venture_runtime_status")
     local = local_provider_binary()
     expected = sha256(local) if local else ""
+    if local and expected != LOCAL_PROVIDER_RUNTIME_SHA256:
+        raise RuntimeError("local-provider Venture runtime SHA-256 mismatch: expected "
+                           f"{LOCAL_PROVIDER_RUNTIME_SHA256}, got {expected}")
     if not force and status.get("installed") and (not local or status.get("binary_sha256") == expected):
         reporter.check("Venture runtime", True, f"{status.get('version')} at {status.get('runtime_dir')}")
         return status
