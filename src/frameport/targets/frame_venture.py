@@ -49,10 +49,13 @@ class FrameVentureTarget(FrameLeptonTarget):
         recipe = library.recipe_from_dict(entry["recipe"]) if entry.get("recipe") else None
         effective = effective_adapter_settings(recipe.patches if recipe else {})
         effective["scale"] = effective.get("scale", scale_default())
-        for key in ("scale", "refresh_rate"):
-            if key in settings:
-                effective[key] = settings[key]
+        current = (self.deployment(package) or {}).get("display") or {}
+        resolution = current.get("resolution") or display_args(effective["scale"], 0.0)["resolution"]
+        frame_rate = current.get("frame_rate") or display_args(1.0, effective.get("refresh_rate", 0.0))["frame_rate"]
+        if "scale" in settings:
+            resolution = display_args(settings["scale"], 0.0)["resolution"]
+        if "refresh_rate" in settings:
+            frame_rate = display_args(1.0, settings["refresh_rate"])["frame_rate"]
         preference = foveation if foveation is not None else foveation_preference(entry)
-        args = {**_foveation_args(preference),
-                **display_args(effective["scale"], effective.get("refresh_rate", 0.0))}
+        args = {**_foveation_args(preference), "resolution": resolution, "frame_rate": frame_rate}
         return self.connect().frame.agent("venture_configure", package=package, **args)

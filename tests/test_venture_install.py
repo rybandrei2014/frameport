@@ -101,6 +101,41 @@ def test_frame_venture_target_uses_venture_runtime():
         "foveation": "fixed", "dynamic_level": "high", "fixed_level": "high",
     }
 
+def test_frame_venture_target_settings_preserve_and_update_display(monkeypatch):
+    from frameport.targets.frame_venture import FrameVentureTarget
+
+    monkeypatch.setattr(library, "game", lambda pkg: {"package": pkg, "recipe": {"package": pkg, "patches": {}}})
+    calls = []
+
+    class Frame:
+        def agent(self, name, **kwargs):
+            calls.append((name, kwargs))
+            return {"ok": True}
+
+    target = object.__new__(FrameVentureTarget)
+    target.frame = Frame()
+    state = {"display": {"resolution": "144%", "frame_rate": "90"}}
+    target.deployment = lambda pkg: state
+    target.connect = lambda: target
+
+    def agent(name, **kwargs):
+        calls.append((name, kwargs))
+        if name == "venture_configure":
+            state["display"] = {"resolution": kwargs["resolution"], "frame_rate": kwargs["frame_rate"]}
+        return {"ok": True}
+
+    target.frame.agent = agent
+    target.set_settings("com.x", {}, foveation={"mode": "tracked", "level": "hi"})
+    assert calls[-1] == ("venture_configure", {
+        "package": "com.x", "foveation": "dynamic", "dynamic_level": "high", "fixed_level": "medium",
+        "resolution": "144%", "frame_rate": "90",
+    })
+    target.set_settings("com.x", {"scale": 1.1}, foveation=None)
+    assert calls[-1][1]["resolution"] == "121%" and calls[-1][1]["frame_rate"] == "90"
+    target.set_settings("com.x", {"refresh_rate": 72}, foveation=None)
+    assert calls[-1][1]["resolution"] == "121%" and calls[-1][1]["frame_rate"] == "72"
+
+
 def test_pipeline_venture_uses_source_apk_not_build(tmp_path, monkeypatch):
     from frameport import pipeline
 
